@@ -1,7 +1,7 @@
 name: Gunluk Bot
 on:
   schedule:
-    - cron: "0 6,15 * * *
+    - cron: "0 6,15 * * *"
   workflow_dispatch:
 permissions:
   contents: write
@@ -11,7 +11,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-   
       - run: node scripts/bot-cek.js
       - run: git config user.name "Bot" && git config user.email "bot@users.noreply.github.com" && git add -f data/gunluk-maclar.json && (git commit -m "Gunluk mac verisi" || true) && (git pull --rebase origin HEAD || true) && git push origin HEAD

@@ -29,7 +29,7 @@ jobs:
             git commit -m "Otomatik gunluk mac verisi guncellendi"
             git push
           fi
-```eof
+
 
 *(İpucu: Çeviri eklentisi dosya adlarını karıştırmasın diye GitHub sayfasında sağ tık yapıp **"Türkçe diline çevir"** seçeneğini kapatırsan her şey kendi orijinal adıyla görünür.)*
 

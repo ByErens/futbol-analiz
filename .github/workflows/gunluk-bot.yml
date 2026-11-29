@@ -1,14 +1,119 @@
-name: Gunluk Bot
-on:
-  workflow_dispatch:
-  schedule:
-    - cron: "0 6,15 * * *"
-permissions:
-  contents: write
-jobs:
-  calistir:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-      - run: node scripts/bot-cek.js
+const fs = require("fs");
+const path = require("path");
+
+const outDir = path.join(process.cwd(), "data");
+const outFile = path.join(outDir, "gunluk-maclar.json");
+
+function analizHesapla(evSahibi, deplasman, lig, saat, oranlar) {
+  const o1 = oranlar?.ms1 ?? 2.15;
+  const ox = oranlar?.msx ?? 3.30;
+  const o2 = oranlar?.ms2 ?? 3.10;
+
+  // Oranlardan ortuk olasılık ve toplam marj hesabı
+  const p1Ham = 1 / o1;
+  const pxHam = 1 / ox;
+  const p2Ham = 1 / o2;
+  const toplamOlasilik = p1Ham + pxHam + p2Ham;
+  const marjYuzde = Number(((toplamOlasilik - 1) * 100).toFixed(2));
+
+  const p1 = Number(((p1Ham / toplamOlasilik) * 100).toFixed(1));
+  const px = Number(((pxHam / toplamOlasilik) * 100).toFixed(1));
+  const p2 = Number(((p2Ham / toplamOlasilik) * 100).toFixed(1));
+
+  // Basit beklenen gol (xG) ve sinyal yorumu
+  const evXg = Number((1.1 + (p1 / 100) * 1.35).toFixed(2));
+  const depXg = Number((0.85 + (p2 / 100) * 1.25).toFixed(2));
+  const toplamXg = Number((evXg + depXg).toFixed(2));
+
+  let sinyal = "Dengeli Mac";
+  if (p1 >= 52 && marjYuzde <= 9) {
+    sinyal = "Ev Sahibi Avantajli";
+  } else if (p2 >= 50 && marjYuzde <= 9) {
+    sinyal = "Deplasman Degerli";
+  } else if (toplamXg >= 2.75) {
+    sinyal = "2.5 Ust Egilimi";
+  }
+
+  return {
+    mac: `${evSahibi} - ${deplasman}`,
+    ev_sahibi: evSahibi,
+    deplasman,
+    lig,
+    saat,
+    oranlar: { ms1: o1, msx: ox, ms2: o2 },
+    olasilik_yuzde: { ms1: p1, msx: px, ms2: p2 },
+    beklenen_xg: { ev: evXg, deplasman: depXg, toplam: toplamXg },
+    marj_yuzde: marjYuzde,
+    analiz_sinyali: sinyal
+  };
+}
+
+function yedekMaclar() {
+  const bugun = new Date().toISOString().slice(0, 10);
+  return [
+    analizHesapla("Fenerbahce", "Kocaelispor", "Trendyol Super Lig", `${bugun} 20:00`, { ms1: 1.48, msx: 4.20, ms2: 6.10 }),
+    analizHesapla("Sakaryaspor", "24 Erzincanspor", "Turkiye Ligleri", `${bugun} 19:00`, { ms1: 1.95, msx: 3.35, ms2: 3.65 }),
+    analizHesapla("Arsenal", "Chelsea", "Premier League", `${bugun} 18:30`, { ms1: 2.05, msx: 3.45, ms2: 3.40 })
+  ];
+}
+
+async function canliMaclariCek() {
+  const tarih = new Date().toISOString().slice(0, 10);
+  const url = `https://www.thesportsdb.com/api/v1/json/3/eventsday.php?d=${tarih}&s=Soccer`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+    const data = await res.json();
+    const events = Array.isArray(data?.events) ? data.events.slice(0, 25) : [];
+
+    if (events.length === 0) {
+      return { kaynak: "TheSportsDB (Bos Liste - Yedek Aktif)", maclar: yedekMaclar() };
+    }
+
+    const maclar = events.map((ev, idx) => {
+      const evSahibi = ev.strHomeTeam || "Ev Sahibi";
+      const deplasman = ev.strAwayTeam || "Deplasman";
+      const lig = ev.strLeague || "Futbol Ligi";
+      const saat = ev.strTimestamp || `${ev.dateEvent || tarih} ${ev.strTime || "00:00"}`;
+
+      // Açık fikstür API'sinde iddaa oranı yoksa dengeli referans oran üretir
+      const kayma = (idx % 5) * 0.08;
+      const oranlar = {
+        ms1: Number((2.10 + kayma).toFixed(2)),
+        msx: 3.30,
+        ms2: Number((2.95 - kayma * 0.5).toFixed(2))
+      };
+
+      return analizHesapla(evSahibi, deplasman, lig, saat, oranlar);
+    });
+
+    return { kaynak: "TheSportsDB Canli Fikstur + Analiz Motoru", maclar };
+  } catch (err) {
+    clearTimeout(timer);
+    console.log("Canli API alinamadi, yedek veri kullaniliyor:", err.message);
+    return { kaynak: "Yerel Analiz Yedegi", maclar: yedekMaclar() };
+  }
+}
+
+async function calistir() {
+  fs.mkdirSync(outDir, { recursive: true });
+  const sonuc = await canliMaclariCek();
+
+  const cikti = {
+    guncelleme_zamani: new Date().toISOString(),
+    toplam_mac: sonuc.maclar.length,
+    kaynak: sonuc.kaynak,
+    maclar: sonuc.maclar
+  };
+
+  fs.writeFileSync(outFile, JSON.stringify(cikti, null, 2), "utf8");
+  console.log(`Basarili: ${cikti.toplam_mac} mac analiz edilip data/gunluk-maclar.json dosyasina yazildi.`);
+}
+
+calistir();

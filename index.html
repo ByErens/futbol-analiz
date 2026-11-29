@@ -113,7 +113,7 @@
             Gol &amp; Olasılık Analiz Merkezi
           </h1>
           <p class="text-xs sm:text-sm text-slate-300/90 max-w-3xl leading-relaxed">
-            1. ve 2. takımın son 5 maç skorlarını, AT/YEN satırlarını veya xG değerlerini kendi ayrı kutularına yapıştırın; veriler karışmadan ağırlıklı gol beklentisi (λ) ve Poisson olasılıkları otomatik hesaplansın.
+            1. ve 2. takımın son 5 maç skorlarını, AT/YEN satırlarını veya xG değerlerini kendi ayrı kutularına yapıştırın veya botun çektiği günlük maçlardan tek tıkla seçin.
           </p>
         </div>
 
@@ -122,6 +122,28 @@
           <span id="status-badge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/90 text-slate-300 border border-slate-700">
             Veri bekleniyor (-)
           </span>
+        </div>
+      </div>
+
+      <!-- OTOMATİK BOT GÜNLÜK MAÇ SEÇİCİ ŞERİDİ -->
+      <div id="bot-fixtures-bar" class="glass-sub rounded-xl p-3.5 border border-emerald-500/25 space-y-2.5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span class="text-xs font-bold uppercase tracking-wider text-emerald-300">Otomatik Bot — Günlük Maç Listesi</span>
+            <span id="bot-sync-meta" class="font-mono text-[11px] text-slate-400 tabular-nums">data/gunluk-maclar.json bekleniyor</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" id="refresh-bot-btn" class="px-3 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 transition cursor-pointer">
+              Bot Verisini Yenile
+            </button>
+            <button type="button" id="load-sample-bot-btn" class="px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 transition cursor-pointer">
+              Örnek Bot Maçları Yükle
+            </button>
+          </div>
+        </div>
+        <div id="bot-matches-list" class="flex flex-wrap gap-2">
+          <span class="text-xs text-slate-400">Bot verisi henüz yüklenmedi. GitHub Actions botunu kurduğunuzda günlük maçlar burada listelenir.</span>
         </div>
       </div>
 
@@ -607,6 +629,128 @@
     const INITIAL_BALANCE = 1000;
     const DEFAULT_BASE_GOALS = 1.35;
     const DEFAULT_WEIGHT_PROFILE = 'standard'; // [0.30, 0.25, 0.20, 0.15, 0.10]
+    const BOT_DATA_URL = './data/gunluk-maclar.json';
+
+    const SAMPLE_BOT_PAYLOAD = {
+      updatedAt: 'Otomatik Örnek Paket',
+      matches: [
+        {
+          id: 'sample-1',
+          league: 'Eredivisie',
+          time: '20:45',
+          homeTeam: 'Zwolle',
+          awayTeam: 'AZ Alkmaar',
+          homeLast5: '21/11/26 Telstar 1-3 Zwolle\n06/11/26 Willem II 1-1 Zwolle\n01/11/26 Zwolle 1-0 Den Haag\n28/10/26 Zwolle 1-2 TOP Oss\n24/10/26 Utrecht 1-1 Zwolle',
+          awayLast5: '26/11/26 Sparta Prag 2-4 AZ Alkmaar\n22/11/26 S. Rotterdam 1-5 AZ Alkmaar\n08/11/26 AZ Alkmaar 4-3 Groningen\n05/11/26 AZ Alkmaar 1-2 Juventus\n31/10/26 Ajax 1-0 AZ Alkmaar',
+          h2h: '17/01/26 Zwolle 3-1 AZ Alkmaar\n03/12/25 Zwolle 1-3 AZ Alkmaar\n24/09/25 AZ Alkmaar 2-2 Zwolle\n09/02/25 AZ Alkmaar 2-0 Zwolle'
+        },
+        {
+          id: 'sample-2',
+          league: 'Süper Lig',
+          time: '19:00',
+          homeTeam: 'Galatasaray',
+          awayTeam: 'Fenerbahçe',
+          homeLast5: '24/11/26 Galatasaray 3-1 Sivasspor\n10/11/26 Samsunspor 1-2 Galatasaray\n03/11/26 Galatasaray 2-0 Alanyaspor\n27/10/26 Antalyaspor 0-2 Galatasaray\n21/10/26 Galatasaray 4-1 Kasımpaşa',
+          awayLast5: '23/11/26 Kayserispor 1-3 Fenerbahçe\n09/11/26 Fenerbahçe 4-0 Gaziantep FK\n02/11/26 Trabzonspor 2-3 Fenerbahçe\n26/10/26 Fenerbahçe 2-1 Bodrum FK\n20/10/26 Samsunspor 2-2 Fenerbahçe',
+          h2h: '21/09/24 Fenerbahçe 1-3 Galatasaray\n19/05/24 Galatasaray 0-1 Fenerbahçe\n24/12/23 Fenerbahçe 0-0 Galatasaray'
+        }
+      ]
+    };
+
+    let botFixtures = [];
+    let botUpdatedAt = '';
+
+    function showToast(message, type) {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      const palette = {
+        success: 'bg-emerald-950/95 border-emerald-400/50 text-emerald-200',
+        warning: 'bg-amber-950/95 border-amber-400/50 text-amber-200',
+        info: 'bg-slate-900/95 border-cyan-400/40 text-cyan-200',
+      };
+      const cls = palette[type] || palette.info;
+      const item = document.createElement('div');
+      item.className = `pointer-events-auto rounded-xl border px-3.5 py-2.5 text-xs font-medium shadow-xl transition ${cls}`;
+      item.textContent = message;
+      container.appendChild(item);
+      setTimeout(() => {
+        item.remove();
+      }, 3200);
+    }
+
+    function applyBotFixture(fixture) {
+      if (!fixture) return;
+      const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.value = val || '';
+      };
+      setVal('home-name', fixture.homeTeam);
+      setVal('away-name', fixture.awayTeam);
+      setVal('home-last5-text', fixture.homeLast5);
+      setVal('away-last5-text', fixture.awayLast5);
+      setVal('h2h-text', fixture.h2h);
+
+      parseAllTextInputs();
+      state.hasAnalyzed = true;
+      saveStorage();
+      renderUI();
+      showToast(`${fixture.homeTeam} vs ${fixture.awayTeam} maçı yüklendi ve analiz edildi.`, 'success');
+    }
+
+    function renderBotFixturesBar() {
+      const metaEl = document.getElementById('bot-sync-meta');
+      const listEl = document.getElementById('bot-matches-list');
+      if (metaEl) {
+        metaEl.textContent = botUpdatedAt
+          ? `Son güncelleme: ${botUpdatedAt} • ${botFixtures.length} maç`
+          : 'data/gunluk-maclar.json bekleniyor';
+      }
+      if (!listEl) return;
+
+      if (!Array.isArray(botFixtures) || botFixtures.length === 0) {
+        listEl.innerHTML = '<span class="text-xs text-slate-400">Bot verisi henüz yüklenmedi. GitHub Actions botunu kurduğunuzda günlük maçlar burada listelenir veya "Örnek Bot Maçları Yükle" butonuna basabilirsiniz.</span>';
+        return;
+      }
+
+      listEl.innerHTML = botFixtures
+        .map((m, idx) => `
+          <button type="button" data-bot-idx="${idx}" class="bot-fixture-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900/95 hover:bg-emerald-500/20 text-slate-200 hover:text-emerald-200 border border-slate-700 hover:border-emerald-400/50 transition cursor-pointer">
+            <span class="font-mono text-[10px] text-cyan-300 mr-1">[${m.time || '--:--'}]</span>
+            ${m.homeTeam} - ${m.awayTeam}
+          </button>
+        `)
+        .join('');
+
+      document.querySelectorAll('.bot-fixture-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const i = Number(btn.getAttribute('data-bot-idx'));
+          if (botFixtures[i]) applyBotFixture(botFixtures[i]);
+        });
+      });
+    }
+
+    async function fetchBotFixtures(showFeedback) {
+      try {
+        const res = await fetch(`${BOT_DATA_URL}?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) {
+          if (showFeedback) showToast('Henüz data/gunluk-maclar.json dosyası oluşmamış; örnek maçları yükleyebilirsiniz.', 'info');
+          renderBotFixturesBar();
+          return;
+        }
+        const data = await res.json();
+        if (data && Array.isArray(data.matches) && data.matches.length > 0) {
+          botFixtures = data.matches;
+          botUpdatedAt = data.updatedAt || 'Güncel';
+          renderBotFixturesBar();
+          if (showFeedback) showToast(`${botFixtures.length} günlük maç bot verisinden çekildi.`, 'success');
+        } else if (showFeedback) {
+          showToast('Bot dosyasında henüz maç bulunamadı.', 'info');
+        }
+      } catch (_) {
+        if (showFeedback) showToast('Bot verisi okunamadı; yerel önizlemede "Örnek Bot Maçları Yükle" kullanabilirsiniz.', 'info');
+        renderBotFixturesBar();
+      }
+    }
 
     // Tüm alanlar boş ve temiz başlar
     const state = {
@@ -653,594 +797,324 @@
       tickets: [],
     };
 
-    function showToast(message, type = 'info') {
-      try {
-        const container = document.getElementById('toast-container');
-        if (!container) return;
-        const styles = {
-          success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200',
-          warning: 'bg-amber-950/95 border-amber-500/40 text-amber-200',
-          info: 'bg-slate-900/95 border-sky-500/40 text-sky-200',
-        };
-        const el = document.createElement('div');
-        el.className = `px-4 py-3 rounded-xl border text-xs sm:text-sm font-medium shadow-xl backdrop-blur-md transition ${styles[type] || styles.info}`;
-        el.textContent = message;
-        container.appendChild(el);
-        setTimeout(() => {
-          el.classList.add('opacity-0');
-          setTimeout(() => el.remove(), 250);
-        }, 3000);
-      } catch (_) {
-        // Bildirim hatası ana akışı kesmez
+    const WEIGHT_PROFILES = {
+      standard: [0.30, 0.25, 0.20, 0.15, 0.10],
+    };
+
+    function getWeights(count) {
+      const base = WEIGHT_PROFILES[state.recencyWeight] || WEIGHT_PROFILES.standard;
+      if (count <= 0) return [];
+      const slice = base.slice(0, Math.min(count, 5));
+      const total = slice.reduce((acc, v) => acc + v, 0) || 1;
+      return slice.map((v) => v / total);
+    }
+
+    function formatMoneyTL(amount) {
+      const safe = Number.isFinite(amount) ? amount : 0;
+      return `${safe.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
+    }
+
+    function formatSignedTL(amount) {
+      const safe = Number.isFinite(amount) ? amount : 0;
+      const sign = safe > 0 ? '+' : '';
+      return `${sign}${safe.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
+    }
+
+    function normalizeTeamText(str) {
+      return String(str || '')
+        .toLowerCase()
+        .replace(/ı/g, 'i')
+        .replace(/ğ/g, 'g')
+        .replace(/ü/g, 'u')
+        .replace(/ş/g, 's')
+        .replace(/ö/g, 'o')
+        .replace(/ç/g, 'c')
+        .replace(/[^a-z0-9\s.]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function teamMatchesName(lineNorm, teamName) {
+      const cleanTeam = normalizeTeamText(teamName);
+      if (!cleanTeam) return false;
+      if (lineNorm.includes(cleanTeam)) return true;
+      const tokens = cleanTeam.split(' ').filter((t) => t.length >= 3);
+      return tokens.some((tok) => lineNorm.includes(tok));
+    }
+
+    function parseTeamMatchLine(rawLine, teamNameHint) {
+      const cleaned = String(rawLine || '').replace(/\u00a0/g, ' ').trim();
+      if (!cleaned) return null;
+
+      const withoutDate = cleaned.replace(/^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\s*/, '').trim();
+      const scoreMatch = withoutDate.match(/(\d{1,2})\s*[-–:]\s*(\d{1,2})/);
+      if (!scoreMatch) return null;
+
+      const leftGoals = Number(scoreMatch[1]);
+      const rightGoals = Number(scoreMatch[2]);
+      if (!Number.isFinite(leftGoals) || !Number.isFinite(rightGoals)) return null;
+
+      const scoreIdx = withoutDate.indexOf(scoreMatch[0]);
+      const leftPart = withoutDate.slice(0, scoreIdx).trim();
+      const rightPart = withoutDate.slice(scoreIdx + scoreMatch[0].length).trim();
+
+      const xgMatch = withoutDate.match(/\b(?:xg|beklenen\s*gol)[:\s=]*(\d+(?:[.,]\d+)?)\s*[-–/|,;]\s*(\d+(?:[.,]\d+)?)/i);
+      const parsedXG = xgMatch ? Number(xgMatch[1].replace(',', '.')) : null;
+      const parsedXGA = xgMatch ? Number(xgMatch[2].replace(',', '.')) : null;
+
+      const leftNorm = normalizeTeamText(leftPart);
+      const rightNorm = normalizeTeamText(rightPart);
+      const hintNorm = normalizeTeamText(teamNameHint);
+
+      let gf = leftGoals;
+      let ga = rightGoals;
+      let opponent = rightPart || 'Rakip';
+      let detectedTeam = leftPart || '';
+
+      if (hintNorm) {
+        const onRight = teamMatchesName(rightNorm, hintNorm);
+        const onLeft = teamMatchesName(leftNorm, hintNorm);
+        if (onRight && !onLeft) {
+          gf = rightGoals;
+          ga = leftGoals;
+          opponent = leftPart || 'Rakip';
+          detectedTeam = rightPart || teamNameHint;
+        } else if (onLeft) {
+          gf = leftGoals;
+          ga = rightGoals;
+          opponent = rightPart || 'Rakip';
+          detectedTeam = leftPart || teamNameHint;
+        }
       }
-    }
 
-    function formatTL(val) {
-      const n = Number(val) || 0;
-      return `${n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
-    }
+      const resultChar = gf > ga ? 'G' : gf < ga ? 'M' : 'B';
 
-    function formatPct(p) {
-      if (!state.hasAnalyzed || p === null || p === undefined || Number.isNaN(Number(p))) {
-        return '0.0%';
-      }
-      const pct = Math.max(0, Math.min(100, Number(p) * 100));
-      return `${pct.toFixed(1)}%`;
-    }
-
-    function formatFairOdds(p) {
-      if (!state.hasAnalyzed || !p || p <= 0.002) return '-';
-      return Math.min(99.0, Math.max(1.01, 1 / p)).toFixed(2);
-    }
-
-    function getWeights(profile, count) {
-      const profiles = {
-        standard: [0.30, 0.25, 0.20, 0.15, 0.10],
-        strong: [0.40, 0.25, 0.15, 0.12, 0.08],
-        equal: [0.20, 0.20, 0.20, 0.20, 0.20],
+      return {
+        gf,
+        ga,
+        xg: Number.isFinite(parsedXG) ? parsedXG : null,
+        xga: Number.isFinite(parsedXGA) ? parsedXGA : null,
+        opponent,
+        detectedTeam,
+        resultChar,
+        raw: cleaned,
       };
-      const raw = (profiles[profile] || profiles.standard).slice(0, count);
-      const total = raw.reduce((acc, w) => acc + w, 0) || 1;
-      return raw.map((w) => w / total);
     }
 
-    /**
-     * Metin içinden takım adını otomatik tespit eder (ör. "Zwolle - Form durumu" veya en sık tekrar eden takım).
-     */
-    function detectTeamNameFromLines(lines) {
-      const counts = new Map();
-      const displayNames = new Map();
-
-      const addCandidate = (rawName, boost = 1) => {
-        const cleaned = String(rawName || '')
-          .replace(/^\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\s+/, '')
-          .replace(/\s*-\s*form\s+durumu.*$/i, '')
-          .replace(/[:()[\]]/g, '')
-          .trim();
-        if (!cleaned || cleaned.length < 2 || /^\d+$/.test(cleaned)) return;
-        if (/^(?:xg|at|yen|ma[çc]|form|son\s+\d+|aralar[ıi]ndaki)/i.test(cleaned)) return;
-        const key = cleaned.toLowerCase();
-        counts.set(key, (counts.get(key) || 0) + boost);
-        if (!displayNames.has(key)) displayNames.set(key, cleaned);
-      };
-
-      for (const line of lines) {
-        const headerMatch = line.match(/^([A-Za-zÇĞİÖŞÜçğıöşü0-9.\s]{2,30}?)\s*-\s*form\s+durumu/i);
-        if (headerMatch) {
-          addCandidate(headerMatch[1], 5);
-        }
-
-        const rowMatch = line.match(
-          /^(?:\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\s+)?([A-Za-zÇĞİÖŞÜçğıöşü0-9.\s]{2,28}?)\s+(\d{1,2})\s*[-:]\s*(\d{1,2})\s+([A-Za-zÇĞİÖŞÜçğıöşü0-9.\s]{2,28})$/
-        );
-        if (rowMatch) {
-          addCandidate(rowMatch[1], 1);
-          addCandidate(rowMatch[4], 1);
-        }
-      }
-
-      let bestKey = '';
-      let bestScore = 1;
-      for (const [key, score] of counts.entries()) {
-        if (score > bestScore) {
-          bestScore = score;
-          bestKey = key;
-        }
-      }
-      return bestKey ? displayNames.get(bestKey) : '';
-    }
-
-    function matchesTeamSide(sideText, targetTeamName) {
-      const side = String(sideText || '').toLowerCase().trim();
-      const target = String(targetTeamName || '').toLowerCase().trim();
-      if (!side || !target) return false;
-      if (side.includes(target) || target.includes(side)) return true;
-      const tokens = target.split(/\s+/).filter((t) => t.length >= 3);
-      return tokens.some((tok) => side.includes(tok));
-    }
-
-    /**
-     * Yapıştırılan son 5 maç metnini esnek biçimlerde ayrıştırır:
-     * - Tarayıcı tablo satırları (takım yönünü otomatik çözer): "21/11/26 Telstar 1-3 Zwolle" -> Zwolle 3 attı, 1 yedi
-     * - Skorlar: 2-1, 1-1, 0-3, 3:0
-     * - Etiketli toplamlar: AT: 8, YEN: 4 veya A: 7 Y: 3 veya Atılan: 6 Yenilen: 2
-     * - xG ifadeleri: xG: 1.85, 1.85 xG, 1.8 - 0.9
-     */
-    function parseLast5Matches(rawText, weightProfile = 'standard', explicitTeamName = '') {
-      const text = String(rawText || '').trim();
-      const emptyResult = {
-        matches: [],
-        weightedGF: 0,
-        weightedGA: 0,
-        weightedXG: null,
-        weightedXGA: null,
-        formSeq: '',
-        detectedTeamName: '',
-        summaryText: 'Henüz veri yok',
-      };
-
-      if (!text) return emptyResult;
-
-      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-      const detectedTeamName = (explicitTeamName || '').trim() || detectTeamNameFromLines(lines);
-      const chunks = [];
-
-      for (const line of lines) {
-        if (/form\s+durumu/i.test(line)) continue;
-        const hasKeyword = /(at[:\s]|yen[:\s]|at[ıi]lan|yenilen|xg|ma[çc])/i.test(line);
-        if (!hasKeyword && (line.includes(',') || line.includes(';'))) {
-          line.split(/[,;]+/).map((s) => s.trim()).filter(Boolean).forEach((part) => chunks.push(part));
-        } else {
-          chunks.push(line);
-        }
-      }
+    function parseTeamBlock(rawText, teamName) {
+      const lines = String(rawText || '')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
 
       const matches = [];
-      let aggGF = null;
-      let aggGA = null;
-      let aggMatchCount = null;
-      const standaloneXGs = [];
+      let inferredName = String(teamName || '').trim();
 
-      for (const chunk of chunks) {
+      for (const line of lines) {
+        const parsed = parseTeamMatchLine(line, inferredName);
+        if (parsed) {
+          if (!inferredName && parsed.detectedTeam) {
+            inferredName = parsed.detectedTeam;
+          }
+          matches.push(parsed);
+        }
         if (matches.length >= 5) break;
-
-        let gf = null;
-        let ga = null;
-        let xgFor = null;
-        let xgAgainst = null;
-
-        // 0) Tarih + Sol Takım + Skor + Sağ Takım tablo satırı (ör. "21/11/26 Telstar 1-3 Zwolle")
-        const tableRowMatch = chunk.match(
-          /^(?:\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\s+)?([A-Za-zÇĞİÖŞÜçğıöşü0-9.\s]{2,28}?)\s+(\d{1,2})\s*[-:]\s*(\d{1,2})\s+([A-Za-zÇĞİÖŞÜçğıöşü0-9.\s]{2,28}?)(?:\s*\(.*\))?$/
-        );
-        if (tableRowMatch) {
-          const leftTeam = tableRowMatch[1].trim();
-          const leftGoals = parseInt(tableRowMatch[2], 10);
-          const rightGoals = parseInt(tableRowMatch[3], 10);
-          const rightTeam = tableRowMatch[4].trim();
-
-          if (detectedTeamName && matchesTeamSide(rightTeam, detectedTeamName) && !matchesTeamSide(leftTeam, detectedTeamName)) {
-            gf = rightGoals;
-            ga = leftGoals;
-          } else {
-            gf = leftGoals;
-            ga = rightGoals;
-          }
-        }
-
-        // 1) Etiketli Atılan / Yenilen ifadeleri (AT: 8, YEN: 4 veya A: 7 Y: 3)
-        const mAt = chunk.match(/(?:^|[\s,|;])(?:at[ıi]lan(?:\s+gol)?|at|a)\s*[:=]\s*(\d{1,2})/i);
-        const mYen = chunk.match(/(?:^|[\s,|;])(?:yenilen(?:\s+gol)?|yen|y)\s*[:=]\s*(\d{1,2})/i);
-        const mMac = chunk.match(/(?:^|[\s,|;])(?:ma[çc]|om|p)\s*[:=]\s*(\d{1,2})/i);
-
-        if (mMac) {
-          aggMatchCount = Math.min(5, Math.max(1, parseInt(mMac[1], 10)));
-        }
-
-        if ((gf === null || ga === null) && mAt && mYen) {
-          const valAt = parseInt(mAt[1], 10);
-          const valYen = parseInt(mYen[1], 10);
-          if (mMac || valAt > 6 || valYen > 6) {
-            aggGF = valAt;
-            aggGA = valYen;
-          } else {
-            gf = valAt;
-            ga = valYen;
-          }
-        }
-
-        // 2) Klasik skor ifadeleri (2-1, 1-1, 0-3, 3:0)
-        if (gf === null || ga === null) {
-          const scoreMatch = chunk.match(/(?:^|[\s([A-Za-zÇĞİÖŞÜçğıöşü.-]{1,18}\s+)(\d{1,2})\s*[-:]\s*(\d{1,2})(?=$|[\s)\],;|xX])/);
-          if (scoreMatch) {
-            gf = parseInt(scoreMatch[1], 10);
-            ga = parseInt(scoreMatch[2], 10);
-          }
-        }
-
-        // 3) xG ifadeleri (xG: 1.85, 1.85 xG, 1.8 - 0.9)
-        const xgPairMatch = chunk.match(/(?:xg\s*[:=]?\s*)?(\d+[.,]\d+)\s*[-–/|,]\s*(\d+[.,]\d+)(?:\s*xg)?/i);
-        if (xgPairMatch) {
-          xgFor = parseFloat(xgPairMatch[1].replace(',', '.'));
-          xgAgainst = parseFloat(xgPairMatch[2].replace(',', '.'));
-        } else {
-          const xgLabeled = chunk.match(/xg\s*[:=]?\s*(\d+(?:[.,]\d+)?)/i);
-          const xgSuffix = chunk.match(/(\d+[.,]\d+)\s*xg\b/i);
-          const picked = xgLabeled || xgSuffix;
-          if (picked) {
-            xgFor = parseFloat(picked[1].replace(',', '.'));
-            standaloneXGs.push(xgFor);
-          }
-        }
-
-        // 4) Satırda skor yoksa ve tek/çift ondalık sayı varsa xG olarak yakala
-        if (gf === null && ga === null && xgFor === null) {
-          const decimals = chunk.match(/\d+[.,]\d+/g);
-          if (decimals && decimals.length >= 1) {
-            xgFor = parseFloat(decimals[0].replace(',', '.'));
-            standaloneXGs.push(xgFor);
-            if (decimals.length >= 2) {
-              xgAgainst = parseFloat(decimals[1].replace(',', '.'));
-            }
-          }
-        }
-
-        if (gf !== null && ga !== null && !Number.isNaN(gf) && !Number.isNaN(ga)) {
-          const resultCode = gf > ga ? 'W' : gf === ga ? 'D' : 'L';
-          matches.push({
-            gf,
-            ga,
-            xgFor: xgFor !== null && !Number.isNaN(xgFor) ? xgFor : null,
-            xgAgainst: xgAgainst !== null && !Number.isNaN(xgAgainst) ? xgAgainst : null,
-            resultCode,
-          });
-        } else if (xgFor !== null && !Number.isNaN(xgFor) && aggGF === null) {
-          // Sadece xG satırı girildiyse sentetik maç kaydı oluştur
-          const estGF = Math.round(xgFor);
-          const estGA = xgAgainst !== null && !Number.isNaN(xgAgainst) ? Math.round(xgAgainst) : 1;
-          matches.push({
-            gf: estGF,
-            ga: estGA,
-            xgFor,
-            xgAgainst: xgAgainst !== null && !Number.isNaN(xgAgainst) ? xgAgainst : null,
-            resultCode: estGF > estGA ? 'W' : estGF === estGA ? 'D' : 'L',
-          });
-        }
-      }
-
-      // Eğer maç skoru satırı yoksa ama AT/YEN toplamı girildiyse ortalamadan 5 maç üret
-      if (matches.length === 0 && aggGF !== null && aggGA !== null) {
-        const div = aggMatchCount || 5;
-        const avgGF = Number((aggGF / div).toFixed(2));
-        const avgGA = Number((aggGA / div).toFixed(2));
-        const avgXG = standaloneXGs.length > 0
-          ? Number((standaloneXGs.reduce((a, b) => a + b, 0) / standaloneXGs.length).toFixed(2))
-          : null;
-
-        for (let i = 0; i < div; i++) {
-          matches.push({
-            gf: avgGF,
-            ga: avgGA,
-            xgFor: avgXG,
-            xgAgainst: null,
-            resultCode: avgGF > avgGA ? 'W' : avgGF === avgGA ? 'D' : 'L',
-          });
-        }
       }
 
       if (matches.length === 0) {
         return {
-          ...emptyResult,
-          detectedTeamName,
-          summaryText: 'Geçerli maç/xG formatı bulunamadı',
+          inferredName,
+          matches: [],
+          weightedGF: 0,
+          weightedGA: 0,
+          weightedXG: null,
+          weightedXGA: null,
+          formSeq: '',
+          summaryText: 'Henüz veri yok',
         };
       }
 
-      const weights = getWeights(weightProfile, matches.length);
+      const weights = getWeights(matches.length);
       let weightedGF = 0;
       let weightedGA = 0;
-      let xgSum = 0;
-      let xgWeightTotal = 0;
-      let xgaSum = 0;
-      let xgaWeightTotal = 0;
+      let wXgSum = 0;
+      let wXgWeight = 0;
+      let wXgaSum = 0;
+      let wXgaWeight = 0;
 
       matches.forEach((m, idx) => {
-        const w = weights[idx];
+        const w = weights[idx] || 0;
         weightedGF += m.gf * w;
         weightedGA += m.ga * w;
-        if (m.xgFor !== null) {
-          xgSum += m.xgFor * w;
-          xgWeightTotal += w;
+        if (m.xg !== null) {
+          wXgSum += m.xg * w;
+          wXgWeight += w;
         }
-        if (m.xgAgainst !== null) {
-          xgaSum += m.xgAgainst * w;
-          xgaWeightTotal += w;
+        if (m.xga !== null) {
+          wXgaSum += m.xga * w;
+          wXgaWeight += w;
         }
       });
 
-      const weightedXG = xgWeightTotal > 0 ? xgSum / xgWeightTotal : null;
-      const weightedXGA = xgaWeightTotal > 0 ? xgaSum / xgaWeightTotal : null;
-      const formSeq = matches.map((m) => m.resultCode).join('-');
-      const labelsPreview = matches.map((m) => `${m.gf}-${m.ga}`).join(', ');
+      const weightedXG = wXgWeight > 0 ? wXgSum / wXgWeight : null;
+      const weightedXGA = wXgaWeight > 0 ? wXgaSum / wXgaWeight : null;
+      const formSeq = matches.map((m) => m.resultChar).join('-');
+      const scoreSummary = matches.map((m) => `${m.gf}-${m.ga}`).join(', ');
 
       return {
+        inferredName,
         matches,
         weightedGF,
         weightedGA,
         weightedXG,
         weightedXGA,
         formSeq,
-        detectedTeamName,
-        summaryText: `At-Ye: ${labelsPreview}`,
+        summaryText: `${matches.length} maç (${scoreSummary})`,
       };
     }
 
-    /**
-     * Aralarındaki son maçlar (H2H) tablosunu 1. Takım ve 2. Takım yönüne göre ayrıştırır.
-     */
-    function parseH2HMatches(rawText, team1Name, team2Name) {
-      const text = String(rawText || '').trim();
-      const emptyH2H = {
-        matches: [],
-        avgTeam1Goals: 0,
-        avgTeam2Goals: 0,
-        summaryText: 'H2H Durumu: Veri girilmedi (yalnızca son 5 maç formu kullanılır)',
-      };
-      if (!text) return emptyH2H;
+    function parseH2HBlock(rawText, team1Name, team2Name) {
+      const lines = String(rawText || '')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
 
-      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-      const matches = [];
-
+      const parsedMatches = [];
       for (const line of lines) {
-        if (/aralar[ıi]ndaki/i.test(line)) continue;
-        if (matches.length >= 10) break;
+        const withoutDate = line.replace(/^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\s*/, '').trim();
+        const m = withoutDate.match(/(\d{1,2})\s*[-–:]\s*(\d{1,2})/);
+        if (!m) continue;
 
-        const rowMatch = line.match(
-          /^(?:\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\s+)?([A-Za-zÇĞİÖŞÜçğıöşü0-9.\s]{2,28}?)\s+(\d{1,2})\s*[-:]\s*(\d{1,2})\s+([A-Za-zÇĞİÖŞÜçğıöşü0-9.\s]{2,28}?)(?:\s*\(.*\))?$/
-        );
-        if (rowMatch) {
-          const leftTeam = rowMatch[1].trim();
-          const leftGoals = parseInt(rowMatch[2], 10);
-          const rightGoals = parseInt(rowMatch[3], 10);
-          const rightTeam = rowMatch[4].trim();
+        const leftG = Number(m[1]);
+        const rightG = Number(m[2]);
+        if (!Number.isFinite(leftG) || !Number.isFinite(rightG)) continue;
 
-          let t1Goals = leftGoals;
-          let t2Goals = rightGoals;
-          if (team1Name && matchesTeamSide(rightTeam, team1Name) && !matchesTeamSide(leftTeam, team1Name)) {
-            t1Goals = rightGoals;
-            t2Goals = leftGoals;
-          } else if (team2Name && matchesTeamSide(leftTeam, team2Name) && !matchesTeamSide(rightTeam, team2Name)) {
-            t1Goals = rightGoals;
-            t2Goals = leftGoals;
-          }
-          matches.push({ t1Goals, t2Goals });
-          continue;
+        const idx = withoutDate.indexOf(m[0]);
+        const leftNorm = normalizeTeamText(withoutDate.slice(0, idx));
+        const rightNorm = normalizeTeamText(withoutDate.slice(idx + m[0].length));
+
+        let g1 = leftG;
+        let g2 = rightG;
+
+        if (team2Name && teamMatchesName(leftNorm, team2Name) && !teamMatchesName(rightNorm, team2Name)) {
+          g1 = rightG;
+          g2 = leftG;
+        } else if (team1Name && teamMatchesName(rightNorm, team1Name) && !teamMatchesName(leftNorm, team1Name)) {
+          g1 = rightG;
+          g2 = leftG;
         }
 
-        const simpleScore = line.match(/(\d{1,2})\s*[-:]\s*(\d{1,2})/);
-        if (simpleScore) {
-          matches.push({
-            t1Goals: parseInt(simpleScore[1], 10),
-            t2Goals: parseInt(simpleScore[2], 10),
-          });
-        }
+        parsedMatches.push({ g1, g2 });
+        if (parsedMatches.length >= 10) break;
       }
 
-      if (matches.length === 0) {
+      if (parsedMatches.length === 0) {
         return {
-          ...emptyH2H,
-          summaryText: 'H2H Durumu: Geçerli maç satırı bulunamadı',
+          matches: [],
+          avgTeam1Goals: 0,
+          avgTeam2Goals: 0,
+          summaryText: 'H2H Durumu: Veri girilmedi (yalnızca son 5 maç formu kullanılır)',
         };
       }
 
-      const avgTeam1Goals = matches.reduce((s, m) => s + m.t1Goals, 0) / matches.length;
-      const avgTeam2Goals = matches.reduce((s, m) => s + m.t2Goals, 0) / matches.length;
-      const t1Label = (team1Name || '').trim() || '1. Takım';
-      const t2Label = (team2Name || '').trim() || '2. Takım';
+      const sum1 = parsedMatches.reduce((acc, item) => acc + item.g1, 0);
+      const sum2 = parsedMatches.reduce((acc, item) => acc + item.g2, 0);
+      const avg1 = sum1 / parsedMatches.length;
+      const avg2 = sum2 / parsedMatches.length;
 
       return {
-        matches,
-        avgTeam1Goals,
-        avgTeam2Goals,
-        summaryText: `${matches.length} H2H Maçı • Ort. Gol: ${t1Label} ${avgTeam1Goals.toFixed(2)} - ${avgTeam2Goals.toFixed(2)} ${t2Label}`,
+        matches: parsedMatches,
+        avgTeam1Goals: avg1,
+        avgTeam2Goals: avg2,
+        summaryText: `${parsedMatches.length} H2H maç • Ort. Gol: ${avg1.toFixed(2)} - ${avg2.toFixed(2)} (%25 etki)`,
       };
     }
 
-    /**
-     * Tek kutuya birlikte yapıştırılan iki takımın son 5 maç metnini Ev Sahibi ve Deplasman bloklarına ayırır.
-     */
-    function splitCombinedLast5Text(rawCombined) {
-      const text = String(rawCombined || '').trim();
-      const emptySplit = {
-        homeName: '',
-        awayName: '',
-        homeText: '',
-        awayText: '',
-        detectedMode: 'empty',
-      };
-      if (!text) return emptySplit;
-
-      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-
-      const homeHeaderRe = /^(?:ev(?:\s+sahibi)?(?:\s+tak[ıi]m[ıi]?)?|i[çc]\s+saha|home|1\.?\s*tak[ıi]m)(?:\s*[:\-–—(]|$)/i;
-      const awayHeaderRe = /^(?:dep(?:lasman)?(?:\s+tak[ıi]m[ıi]?)?|d[ıi][şs]\s+saha|away|2\.?\s*tak[ıi]m)(?:\s*[:\-–—(]|$)/i;
-
-      const cleanTeamHeading = (line, kind) => {
-        let s = line
-          .replace(kind === 'home' ? homeHeaderRe : awayHeaderRe, '')
-          .replace(/^[\s:)\-–—]+/, '')
-          .trim();
-        const parenMatch = s.match(/^\(([^)]+)\)/);
-        if (parenMatch) s = parenMatch[1].trim();
-        // Eğer kalan kısım doğrudan skor/istatistik içeriyorsa takım adı sayma
-        if (!s || /^\d+\s*[-:]\s*\d+/.test(s) || /^(?:xg|at|yen|ma[çc])/i.test(s)) {
-          return '';
-        }
-        return s.replace(/[):]+$/, '').trim();
-      };
-
-      let currentSection = null;
-      let homeName = '';
-      let awayName = '';
-      const homeLines = [];
-      const awayLines = [];
-      let sawExplicitMarker = false;
-
-      for (const line of lines) {
-        const inlineMatch = line.match(
-          /^(?:ev(?:\s+sahibi)?|i[çc]\s+saha|home)\s*(?:\(([^)]+)\))?\s*:\s*(.+?)\s*(?:\||\/|\s+(?:deplasman|dep|d[ıi][şs]\s+saha|away)\s*(?:\(([^)]+)\))?\s*:)\s*(.+)$/i
-        );
-        if (inlineMatch) {
-          sawExplicitMarker = true;
-          if (inlineMatch[1]) homeName = inlineMatch[1].trim();
-          if (inlineMatch[3]) awayName = inlineMatch[3].trim();
-          homeLines.push(inlineMatch[2].trim());
-          awayLines.push(inlineMatch[4].trim());
-          currentSection = 'away';
-          continue;
-        }
-
-        if (homeHeaderRe.test(line)) {
-          sawExplicitMarker = true;
-          currentSection = 'home';
-          const extractedName = cleanTeamHeading(line, 'home');
-          if (extractedName && !homeName) homeName = extractedName;
-          const afterColon = line.replace(homeHeaderRe, '').replace(/^[^:]*:\s*/, '').trim();
-          if (afterColon && !afterColon.endsWith(')')) {
-            homeLines.push(afterColon);
-          }
-          continue;
-        }
-
-        if (awayHeaderRe.test(line)) {
-          sawExplicitMarker = true;
-          currentSection = 'away';
-          const extractedName = cleanTeamHeading(line, 'away');
-          if (extractedName && !awayName) awayName = extractedName;
-          const afterColon = line.replace(awayHeaderRe, '').replace(/^[^:]*:\s*/, '').trim();
-          if (afterColon && !afterColon.endsWith(')')) {
-            awayLines.push(afterColon);
-          }
-          continue;
-        }
-
-        if (currentSection === 'home') {
-          homeLines.push(line);
-        } else if (currentSection === 'away') {
-          awayLines.push(line);
-        } else {
-          homeLines.push(line);
-        }
-      }
-
-      if (sawExplicitMarker && (homeLines.length > 0 || awayLines.length > 0)) {
-        return {
-          homeName,
-          awayName,
-          homeText: homeLines.join('\n').trim(),
-          awayText: awayLines.join('\n').trim(),
-          detectedMode: 'markers',
-        };
-      }
-
-      // Açık Ev/Dep başlığı yoksa metni bloklara ayırıp iki takıma böl
-      const rawBlocks = text.split(/\r?\n\s*\r?\n/).map((b) => b.trim()).filter(Boolean);
-      if (rawBlocks.length >= 2) {
-        const b1Lines = rawBlocks[0].split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-        const b2Lines = rawBlocks[1].split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-
-        const maybeName1 = b1Lines.length > 1 && !/\d+\s*[-:]\s*\d+/.test(b1Lines[0]) ? b1Lines[0].replace(/:$/, '') : '';
-        const maybeName2 = b2Lines.length > 1 && !/\d+\s*[-:]\s*\d+/.test(b2Lines[0]) ? b2Lines[0].replace(/:$/, '') : '';
-
-        return {
-          homeName: maybeName1,
-          awayName: maybeName2,
-          homeText: (maybeName1 ? b1Lines.slice(1) : b1Lines).join('\n').trim(),
-          awayText: (maybeName2 ? b2Lines.slice(1) : b2Lines).join('\n').trim(),
-          detectedMode: 'blocks',
-        };
-      }
-
-      // Tek paragraf/blok içinde iki ayrı 5'li skor dizisi veya yarı yarıya satır ayrımı kontrolü
-      if (lines.length >= 2) {
-        const mid = Math.ceil(lines.length / 2);
-        return {
-          homeName: '',
-          awayName: '',
-          homeText: lines.slice(0, mid).join('\n').trim(),
-          awayText: lines.slice(mid).join('\n').trim(),
-          detectedMode: 'split-lines',
-        };
-      }
-
-      // Tek satır içinde birden fazla skor grubu varsa ikiye böl
-      const scoreTokens = text.match(/\d{1,2}\s*[-:]\s*\d{1,2}/g) || [];
-      if (scoreTokens.length >= 4) {
-        const half = Math.ceil(scoreTokens.length / 2);
-        const xgMatch = text.match(/xg\s*[:=]?\s*(\d+(?:[.,]\d+)?)/i);
-        const xgSuffix = xgMatch ? ` (xG: ${xgMatch[1]})` : '';
-        return {
-          homeName: '',
-          awayName: '',
-          homeText: scoreTokens.slice(0, half).join(', ') + xgSuffix,
-          awayText: scoreTokens.slice(half).join(', '),
-          detectedMode: 'half-scores',
-        };
-      }
-
-      return {
-        homeName: '',
-        awayName: '',
-        homeText: text,
-        awayText: '',
-        detectedMode: 'home-only',
-      };
+    function parseNullableNumber(id) {
+      const el = document.getElementById(id);
+      if (!el) return null;
+      const val = String(el.value || '').trim().replace(',', '.');
+      if (val === '') return null;
+      const num = Number(val);
+      return Number.isFinite(num) && num >= 0 ? num : null;
     }
 
-    function applyCombinedPaste(shouldAnalyze = true) {
-      const combinedEl = document.getElementById('combined-last5-text');
-      const combinedText = combinedEl ? combinedEl.value : state.combinedLast5Text;
-      state.combinedLast5Text = combinedText;
+    function parseAllTextInputs() {
+      const homeInputEl = document.getElementById('home-name');
+      const awayInputEl = document.getElementById('away-name');
+      const homeTextEl = document.getElementById('home-last5-text');
+      const awayTextEl = document.getElementById('away-last5-text');
+      const h2hTextEl = document.getElementById('h2h-text');
 
-      if (!combinedText.trim()) {
+      state.homeName = homeInputEl ? homeInputEl.value.trim() : '';
+      state.awayName = awayInputEl ? awayInputEl.value.trim() : '';
+      state.homeLast5Text = homeTextEl ? homeTextEl.value : '';
+      state.awayLast5Text = awayTextEl ? awayTextEl.value : '';
+      state.h2hText = h2hTextEl ? h2hTextEl.value : '';
+
+      state.homeManualXG = parseNullableNumber('home-manual-xg');
+      state.homeManualXGA = parseNullableNumber('home-manual-xga');
+      state.awayManualXG = parseNullableNumber('away-manual-xg');
+      state.awayManualXGA = parseNullableNumber('away-manual-xga');
+
+      const p1 = parseTeamBlock(state.homeLast5Text, state.homeName);
+      const p2 = parseTeamBlock(state.awayLast5Text, state.awayName);
+
+      if (!state.homeName && p1.inferredName && homeInputEl) {
+        state.homeName = p1.inferredName;
+        homeInputEl.value = p1.inferredName;
+      }
+      if (!state.awayName && p2.inferredName && awayInputEl) {
+        state.awayName = p2.inferredName;
+        awayInputEl.value = p2.inferredName;
+      }
+
+      state.parsedHome = p1;
+      state.parsedAway = p2;
+      state.parsedH2H = parseH2HBlock(state.h2hText, state.homeName || '1. Takım', state.awayName || '2. Takım');
+    }
+
+    function handleParseAndAnalyze() {
+      parseAllTextInputs();
+      const hasAnyInput =
+        state.parsedHome.matches.length > 0 ||
+        state.parsedAway.matches.length > 0 ||
+        state.homeManualXG !== null ||
+        state.awayManualXG !== null;
+
+      if (!hasAnyInput) {
+        showToast('Lütfen en az bir takımın son 5 maç satırlarını veya xG değerini girin.', 'warning');
         renderUI();
         return;
       }
 
-      const split = splitCombinedLast5Text(combinedText);
-      const homeNameEl = document.getElementById('home-name');
-      const awayNameEl = document.getElementById('away-name');
-      if (split.homeName && homeNameEl && !homeNameEl.value.trim()) {
-        homeNameEl.value = split.homeName;
-      }
-      if (split.awayName && awayNameEl && !awayNameEl.value.trim()) {
-        awayNameEl.value = split.awayName;
-      }
-
-      const homeLast5El = document.getElementById('home-last5-text');
-      const awayLast5El = document.getElementById('away-last5-text');
-      if (split.homeText) {
-        if (homeLast5El) {
-          homeLast5El.value = split.homeText;
-        } else {
-          state.homeLast5Text = split.homeText;
-        }
-      }
-      if (split.awayText) {
-        if (awayLast5El) {
-          awayLast5El.value = split.awayText;
-        } else {
-          state.awayLast5Text = split.awayText;
-        }
-      }
-
-      syncInputsToState();
-      state.parsedHome = parseLast5Matches(state.homeLast5Text, state.recencyWeight);
-      state.parsedAway = parseLast5Matches(state.awayLast5Text, state.recencyWeight);
-      if (shouldAnalyze) {
-        state.hasAnalyzed = true;
-      }
+      state.hasAnalyzed = true;
+      saveStorage();
       renderUI();
+      showToast('İki takım ayrıştırıldı ve Poisson olasılıkları güncellendi.', 'success');
+    }
+
+    function handleResetAll() {
+      state.homeName = '';
+      state.awayName = '';
+      state.homeLast5Text = '';
+      state.awayLast5Text = '';
+      state.h2hText = '';
+      state.homeManualXG = null;
+      state.homeManualXGA = null;
+      state.awayManualXG = null;
+      state.awayManualXGA = null;
+      state.hasAnalyzed = false;
+
+      ['home-name', 'away-name', 'home-last5-text', 'away-last5-text', 'h2h-text', 'home-manual-xg', 'home-manual-xga', 'away-manual-xg', 'away-manual-xga'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+
+      parseAllTextInputs();
+      saveStorage();
+      renderUI();
+      showToast('Tüm takım girişleri temizlendi.', 'info');
     }
 
     function factorial(n) {
@@ -1249,590 +1123,489 @@
       return res;
     }
 
-    /**
-     * Poisson dağılımı: P(X = k) = (lambda^k * e^-lambda) / k!
-     */
-    function poissonPMF(lambda, k) {
-      return (Math.pow(lambda, k) * Math.exp(-lambda)) / factorial(k);
-    }
-
-    function getHomeName() {
-      return (state.homeName || '').trim() || '1. Takım';
-    }
-
-    function getAwayName() {
-      return (state.awayName || '').trim() || '2. Takım';
-    }
-
-    function hasActiveInputData() {
-      const hHas = state.parsedHome.matches.length > 0 || (state.homeManualXG !== null && state.homeManualXG !== '') || (state.homeManualXGA !== null && state.homeManualXGA !== '');
-      const aHas = state.parsedAway.matches.length > 0 || (state.awayManualXG !== null && state.awayManualXG !== '') || (state.awayManualXGA !== null && state.awayManualXGA !== '');
-      return state.hasAnalyzed && (hHas || aHas);
+    function poissonPMF(k, lambda) {
+      const lam = Math.max(0.01, Number(lambda) || 0.01);
+      return (Math.exp(-lam) * Math.pow(lam, k)) / factorial(k);
     }
 
     function computeModel() {
-      const active = hasActiveInputData();
-      if (!active) {
-        return {
-          active: false,
-          lambdaH: null,
-          lambdaA: null,
-          lambdaTotal: null,
-          htLambdaH: null,
-          htLambdaA: null,
-          htHomeLambda: null,
-          pHomeAnyGoal: 0,
-          pAwayAnyGoal: 0,
-          markets: {
-            home_win: { key: 'home_win', label: `MS 1 (${getHomeName()})`, short: 'MS 1', prob: 0 },
-            draw: { key: 'draw', label: 'MS X (Beraberlik)', short: 'MS X', prob: 0 },
-            away_win: { key: 'away_win', label: `MS 2 (${getAwayName()})`, short: 'MS 2', prob: 0 },
-            over_0_5: { key: 'over_0_5', label: '0.5 Üst', short: '0.5 Üst', prob: 0 },
-            under_0_5: { key: 'under_0_5', label: '0.5 Alt', short: '0.5 Alt', prob: 0 },
-            over_1_5: { key: 'over_1_5', label: '1.5 Üst', short: '1.5 Üst', prob: 0 },
-            under_1_5: { key: 'under_1_5', label: '1.5 Alt', short: '1.5 Alt', prob: 0 },
-            over_2_5: { key: 'over_2_5', label: '2.5 Üst', short: '2.5 Üst', prob: 0 },
-            under_2_5: { key: 'under_2_5', label: '2.5 Alt', short: '2.5 Alt', prob: 0 },
-            over_3_5: { key: 'over_3_5', label: '3.5 Üst', short: '3.5 Üst', prob: 0 },
-            under_3_5: { key: 'under_3_5', label: '3.5 Alt', short: '3.5 Alt', prob: 0 },
-            btts_yes: { key: 'btts_yes', label: 'MS KG Var', short: 'MS KG Var', prob: 0 },
-            btts_no: { key: 'btts_no', label: 'MS KG Yok', short: 'MS KG Yok', prob: 0 },
-            ht_btts_yes: { key: 'ht_btts_yes', label: 'İY KG Var', short: 'İY KG Var', prob: 0 },
-            ht_btts_no: { key: 'ht_btts_no', label: 'İY KG Yok', short: 'İY KG Yok', prob: 0 },
-            ms1_over25: { key: 'ms1_over25', label: 'MS 1 ve 2.5 Üst', short: 'MS 1 & 2.5 Üst', prob: 0 },
-            ms1_under25: { key: 'ms1_under25', label: 'MS 1 ve 2.5 Alt', short: 'MS 1 & 2.5 Alt', prob: 0 },
-            msx_over25: { key: 'msx_over25', label: 'MS X ve 2.5 Üst', short: 'MS X & 2.5 Üst', prob: 0 },
-            msx_under25: { key: 'msx_under25', label: 'MS X ve 2.5 Alt', short: 'MS X & 2.5 Alt', prob: 0 },
-            ms2_over25: { key: 'ms2_over25', label: 'MS 2 ve 2.5 Üst', short: 'MS 2 & 2.5 Üst', prob: 0 },
-            ms2_under25: { key: 'ms2_under25', label: 'MS 2 ve 2.5 Alt', short: 'MS 2 & 2.5 Alt', prob: 0 },
-            ht_home_over_0_5: { key: 'ht_home_over_0_5', label: 'İY Ev Gol 0.5 Üst', short: 'İY Ev 0.5 Üst', prob: 0 },
-            ht_home_under_0_5: { key: 'ht_home_under_0_5', label: 'İY Ev Gol 0.5 Alt', short: 'İY Ev 0.5 Alt', prob: 0 },
-            ht_home_over_1_5: { key: 'ht_home_over_1_5', label: 'İY Ev Gol 1.5 Üst', short: 'İY Ev 1.5 Üst', prob: 0 },
-            ht_home_under_1_5: { key: 'ht_home_under_1_5', label: 'İY Ev Gol 1.5 Alt', short: 'İY Ev 1.5 Alt', prob: 0 },
-            home_over_0_5: { key: 'home_over_0_5', label: '1. Takım Gol 0.5 Üst', short: '1.T 0.5 Üst', prob: 0 },
-            home_under_0_5: { key: 'home_under_0_5', label: '1. Takım Gol 0.5 Alt', short: '1.T 0.5 Alt', prob: 0 },
-            home_over_1_5: { key: 'home_over_1_5', label: '1. Takım Gol 1.5 Üst', short: '1.T 1.5 Üst', prob: 0 },
-            home_under_1_5: { key: 'home_under_1_5', label: '1. Takım Gol 1.5 Alt', short: '1.T 1.5 Alt', prob: 0 },
-            home_over_2_5: { key: 'home_over_2_5', label: '1. Takım Gol 2.5 Üst', short: '1.T 2.5 Üst', prob: 0 },
-            home_under_2_5: { key: 'home_under_2_5', label: '1. Takım Gol 2.5 Alt', short: '1.T 2.5 Alt', prob: 0 },
-            away_over_0_5: { key: 'away_over_0_5', label: '2. Takım Gol 0.5 Üst', short: '2.T 0.5 Üst', prob: 0 },
-            away_under_0_5: { key: 'away_under_0_5', label: '2. Takım Gol 0.5 Alt', short: '2.T 0.5 Alt', prob: 0 },
-            away_over_1_5: { key: 'away_over_1_5', label: '2. Takım Gol 1.5 Üst', short: '2.T 1.5 Üst', prob: 0 },
-            away_under_1_5: { key: 'away_under_1_5', label: '2. Takım Gol 1.5 Alt', short: '2.T 1.5 Alt', prob: 0 },
-            away_over_2_5: { key: 'away_over_2_5', label: '2. Takım Gol 2.5 Üst', short: '2.T 2.5 Üst', prob: 0 },
-            away_under_2_5: { key: 'away_under_2_5', label: '2. Takım Gol 2.5 Alt', short: '2.T 2.5 Alt', prob: 0 },
-          },
-          htTopScores: [],
-          topScores: [],
-        };
-      }
+      const p1 = state.parsedHome;
+      const p2 = state.parsedAway;
+      const h2h = state.parsedH2H;
 
-      const hAttack = state.homeManualXG !== null
+      const hasP1 = p1.matches.length > 0;
+      const hasP2 = p2.matches.length > 0;
+      const hasH2H = h2h.matches.length > 0;
+
+      const raw1Form = state.homeManualXG !== null
         ? state.homeManualXG
-        : state.parsedHome.weightedXG !== null
-          ? state.parsedHome.weightedXG
-          : state.parsedHome.matches.length > 0
-            ? state.parsedHome.weightedGF
-            : state.leagueBase;
+        : hasP1
+          ? ((p1.weightedXG !== null ? p1.weightedXG : p1.weightedGF) + (hasP2 ? (p2.weightedXGA !== null ? p2.weightedXGA : p2.weightedGA) : p1.weightedGA)) / 2
+          : DEFAULT_BASE_GOALS;
 
-      const hDefense = state.homeManualXGA !== null
-        ? state.homeManualXGA
-        : state.parsedHome.weightedXGA !== null
-          ? state.parsedHome.weightedXGA
-          : state.parsedHome.matches.length > 0
-            ? state.parsedHome.weightedGA
-            : state.leagueBase;
-
-      const aAttack = state.awayManualXG !== null
+      const raw2Form = state.awayManualXG !== null
         ? state.awayManualXG
-        : state.parsedAway.weightedXG !== null
-          ? state.parsedAway.weightedXG
-          : state.parsedAway.matches.length > 0
-            ? state.parsedAway.weightedGF
-            : state.leagueBase;
+        : hasP2
+          ? ((p2.weightedXG !== null ? p2.weightedXG : p2.weightedGF) + (hasP1 ? (p1.weightedXGA !== null ? p1.weightedXGA : p1.weightedGA) : p2.weightedGA)) / 2
+          : DEFAULT_BASE_GOALS;
 
-      const aDefense = state.awayManualXGA !== null
-        ? state.awayManualXGA
-        : state.parsedAway.weightedXGA !== null
-          ? state.parsedAway.weightedXGA
-          : state.parsedAway.matches.length > 0
-            ? state.parsedAway.weightedGA
-            : state.leagueBase;
+      const lambdaH = Math.max(0.2, Math.min(5.5, hasH2H ? raw1Form * 0.75 + h2h.avgTeam1Goals * 0.25 : raw1Form));
+      const lambdaA = Math.max(0.2, Math.min(5.5, hasH2H ? raw2Form * 0.75 + h2h.avgTeam2Goals * 0.25 : raw2Form));
 
-      const base = Math.max(0.5, state.leagueBase || DEFAULT_BASE_GOALS);
-      let lambdaH = Math.max(0.15, Math.min(5.5, (hAttack * aDefense) / base));
-      let lambdaA = Math.max(0.15, Math.min(5.5, (aAttack * hDefense) / base));
-
-      if (state.parsedH2H && state.parsedH2H.matches.length > 0) {
-        lambdaH = Math.max(0.15, Math.min(5.5, lambdaH * 0.75 + state.parsedH2H.avgTeam1Goals * 0.25));
-        lambdaA = Math.max(0.15, Math.min(5.5, lambdaA * 0.75 + state.parsedH2H.avgTeam2Goals * 0.25));
-      }
-
-      const lambdaTotal = lambdaH + lambdaA;
       const htLambdaH = lambdaH * 0.43;
       const htLambdaA = lambdaA * 0.43;
-      const htHomeLambda = htLambdaH;
 
-      // İlk yarı KG Var: P(HT_H >= 1) * P(HT_A >= 1)
-      const htBttsYes = Math.max(0, Math.min(1, (1 - Math.exp(-htLambdaH)) * (1 - Math.exp(-htLambdaA))));
-      const htBttsNo = Math.max(0, 1 - htBttsYes);
-
-      // İlk Yarı Skor Dağılımı (k = 0..4)
-      const htMaxK = 4;
-      const pHtH = [];
-      const pHtA = [];
-      for (let k = 0; k <= htMaxK; k++) {
-        pHtH.push(poissonPMF(htLambdaH, k));
-        pHtA.push(poissonPMF(htLambdaA, k));
-      }
-      const htScorelines = [];
-      for (let i = 0; i <= htMaxK; i++) {
-        for (let j = 0; j <= htMaxK; j++) {
-          htScorelines.push({ score: `${i}-${j}`, prob: pHtH[i] * pHtA[j] });
-        }
-      }
-      htScorelines.sort((a, b) => b.prob - a.prob);
-
-      // k = 0..8 Poisson olasılıkları
       const maxK = 8;
-      const pH = [];
-      const pA = [];
+      const probsH = [];
+      const probsA = [];
       for (let k = 0; k <= maxK; k++) {
-        pH.push(poissonPMF(lambdaH, k));
-        pA.push(poissonPMF(lambdaA, k));
+        probsH.push(poissonPMF(k, lambdaH));
+        probsA.push(poissonPMF(k, lambdaA));
+      }
+
+      const normH = probsH.reduce((a, b) => a + b, 0) || 1;
+      const normA = probsA.reduce((a, b) => a + b, 0) || 1;
+      for (let k = 0; k <= maxK; k++) {
+        probsH[k] /= normH;
+        probsA[k] /= normA;
       }
 
       let homeWin = 0;
       let draw = 0;
       let awayWin = 0;
-      let under05 = 0;
-      let under15 = 0;
-      let under25 = 0;
-      let under35 = 0;
       let bttsYes = 0;
+      let totalOver05 = 0;
+      let totalOver15 = 0;
+      let totalOver25 = 0;
+      let totalOver35 = 0;
+
       let ms1Over25 = 0;
       let ms1Under25 = 0;
       let msxOver25 = 0;
       let msxUnder25 = 0;
       let ms2Over25 = 0;
       let ms2Under25 = 0;
-      const scorelines = [];
 
-      for (let i = 0; i <= maxK; i++) {
-        for (let j = 0; j <= maxK; j++) {
-          const prob = pH[i] * pA[j];
-          const totalGoals = i + j;
-          if (i > j) {
-            homeWin += prob;
-            if (totalGoals >= 3) ms1Over25 += prob;
-            else ms1Under25 += prob;
-          } else if (i === j) {
-            draw += prob;
-            if (totalGoals >= 3) msxOver25 += prob;
-            else msxUnder25 += prob;
+      const ftScores = [];
+
+      for (let h = 0; h <= maxK; h++) {
+        for (let a = 0; a <= maxK; a++) {
+          const p = probsH[h] * probsA[a];
+          const tot = h + a;
+
+          if (h > a) homeWin += p;
+          else if (h === a) draw += p;
+          else awayWin += p;
+
+          if (h >= 1 && a >= 1) bttsYes += p;
+          if (tot > 0.5) totalOver05 += p;
+          if (tot > 1.5) totalOver15 += p;
+          if (tot > 2.5) totalOver25 += p;
+          if (tot > 3.5) totalOver35 += p;
+
+          if (h > a) {
+            if (tot > 2.5) ms1Over25 += p;
+            else ms1Under25 += p;
+          } else if (h === a) {
+            if (tot > 2.5) msxOver25 += p;
+            else msxUnder25 += p;
           } else {
-            awayWin += prob;
-            if (totalGoals >= 3) ms2Over25 += prob;
-            else ms2Under25 += prob;
+            if (tot > 2.5) ms2Over25 += p;
+            else ms2Under25 += p;
           }
-          if (totalGoals === 0) under05 += prob;
-          if (totalGoals <= 1) under15 += prob;
-          if (totalGoals <= 2) under25 += prob;
-          if (totalGoals <= 3) under35 += prob;
-          if (i >= 1 && j >= 1) bttsYes += prob;
-          scorelines.push({ score: `${i}-${j}`, prob });
+
+          ftScores.push({ label: `${h}-${a}`, prob: p });
         }
       }
 
-      scorelines.sort((a, b) => b.prob - a.prob);
+      ftScores.sort((x, y) => y.prob - x.prob);
 
-      const htHomeUnder05 = poissonPMF(htHomeLambda, 0);
-      const htHomeOver05 = Math.max(0, 1 - htHomeUnder05);
-      const htHomeUnder15 = htHomeUnder05 + poissonPMF(htHomeLambda, 1);
-      const htHomeOver15 = Math.max(0, 1 - htHomeUnder15);
+      const htMaxK = 4;
+      const htProbsH = [];
+      const htProbsA = [];
+      for (let k = 0; k <= htMaxK; k++) {
+        htProbsH.push(poissonPMF(k, htLambdaH));
+        htProbsA.push(poissonPMF(k, htLambdaA));
+      }
+      const htNormH = htProbsH.reduce((a, b) => a + b, 0) || 1;
+      const htNormA = htProbsA.reduce((a, b) => a + b, 0) || 1;
+      for (let k = 0; k <= htMaxK; k++) {
+        htProbsH[k] /= htNormH;
+        htProbsA[k] /= htNormA;
+      }
 
-      const homeUnder05 = pH[0];
-      const homeOver05 = Math.max(0, 1 - homeUnder05);
-      const homeUnder15 = pH[0] + pH[1];
-      const homeOver15 = Math.max(0, 1 - homeUnder15);
-      const homeUnder25 = pH[0] + pH[1] + pH[2];
-      const homeOver25 = Math.max(0, 1 - homeUnder25);
+      let htBttsYes = 0;
+      const htScores = [];
+      for (let h = 0; h <= htMaxK; h++) {
+        for (let a = 0; a <= htMaxK; a++) {
+          const p = htProbsH[h] * htProbsA[a];
+          if (h >= 1 && a >= 1) htBttsYes += p;
+          htScores.push({ label: `${h}-${a}`, prob: p });
+        }
+      }
+      htScores.sort((x, y) => y.prob - x.prob);
 
-      const awayUnder05 = pA[0];
-      const awayOver05 = Math.max(0, 1 - awayUnder05);
-      const awayUnder15 = pA[0] + pA[1];
-      const awayOver15 = Math.max(0, 1 - awayUnder15);
-      const awayUnder25 = pA[0] + pA[1] + pA[2];
-      const awayOver25 = Math.max(0, 1 - awayUnder25);
+      const htHomeOver05 = 1 - htProbsH[0];
+      const htHomeOver15 = 1 - (htProbsH[0] + htProbsH[1]);
 
       const markets = {
-        home_win: { key: 'home_win', label: `MS 1 (${getHomeName()})`, short: 'MS 1', prob: homeWin },
-        draw: { key: 'draw', label: 'MS X (Beraberlik)', short: 'MS X', prob: draw },
-        away_win: { key: 'away_win', label: `MS 2 (${getAwayName()})`, short: 'MS 2', prob: awayWin },
-        over_0_5: { key: 'over_0_5', label: '0.5 Üst', short: '0.5 Üst', prob: Math.max(0, 1 - under05) },
-        under_0_5: { key: 'under_0_5', label: '0.5 Alt', short: '0.5 Alt', prob: under05 },
-        over_1_5: { key: 'over_1_5', label: '1.5 Üst', short: '1.5 Üst', prob: Math.max(0, 1 - under15) },
-        under_1_5: { key: 'under_1_5', label: '1.5 Alt', short: '1.5 Alt', prob: under15 },
-        over_2_5: { key: 'over_2_5', label: '2.5 Üst', short: '2.5 Üst', prob: Math.max(0, 1 - under25) },
-        under_2_5: { key: 'under_2_5', label: '2.5 Alt', short: '2.5 Alt', prob: under25 },
-        over_3_5: { key: 'over_3_5', label: '3.5 Üst', short: '3.5 Üst', prob: Math.max(0, 1 - under35) },
-        under_3_5: { key: 'under_3_5', label: '3.5 Alt', short: '3.5 Alt', prob: under35 },
-        btts_yes: { key: 'btts_yes', label: 'MS KG Var', short: 'MS KG Var', prob: bttsYes },
-        btts_no: { key: 'btts_no', label: 'MS KG Yok', short: 'MS KG Yok', prob: Math.max(0, 1 - bttsYes) },
-        ht_btts_yes: { key: 'ht_btts_yes', label: 'İY KG Var', short: 'İY KG Var', prob: htBttsYes },
-        ht_btts_no: { key: 'ht_btts_no', label: 'İY KG Yok', short: 'İY KG Yok', prob: htBttsNo },
-        ms1_over25: { key: 'ms1_over25', label: 'MS 1 ve 2.5 Üst', short: 'MS 1 & 2.5 Üst', prob: ms1Over25 },
-        ms1_under25: { key: 'ms1_under25', label: 'MS 1 ve 2.5 Alt', short: 'MS 1 & 2.5 Alt', prob: ms1Under25 },
-        msx_over25: { key: 'msx_over25', label: 'MS X ve 2.5 Üst', short: 'MS X & 2.5 Üst', prob: msxOver25 },
-        msx_under25: { key: 'msx_under25', label: 'MS X ve 2.5 Alt', short: 'MS X & 2.5 Alt', prob: msxUnder25 },
-        ms2_over25: { key: 'ms2_over25', label: 'MS 2 ve 2.5 Üst', short: 'MS 2 & 2.5 Üst', prob: ms2Over25 },
-        ms2_under25: { key: 'ms2_under25', label: 'MS 2 ve 2.5 Alt', short: 'MS 2 & 2.5 Alt', prob: ms2Under25 },
-        ht_home_over_0_5: { key: 'ht_home_over_0_5', label: 'İY Ev Gol 0.5 Üst', short: 'İY Ev 0.5 Üst', prob: htHomeOver05 },
-        ht_home_under_0_5: { key: 'ht_home_under_0_5', label: 'İY Ev Gol 0.5 Alt', short: 'İY Ev 0.5 Alt', prob: htHomeUnder05 },
-        ht_home_over_1_5: { key: 'ht_home_over_1_5', label: 'İY Ev Gol 1.5 Üst', short: 'İY Ev 1.5 Üst', prob: htHomeOver15 },
-        ht_home_under_1_5: { key: 'ht_home_under_1_5', label: 'İY Ev Gol 1.5 Alt', short: 'İY Ev 1.5 Alt', prob: htHomeUnder15 },
-        home_over_0_5: { key: 'home_over_0_5', label: '1. Takım Gol 0.5 Üst', short: '1.T 0.5 Üst', prob: homeOver05 },
-        home_under_0_5: { key: 'home_under_0_5', label: '1. Takım Gol 0.5 Alt', short: '1.T 0.5 Alt', prob: homeUnder05 },
-        home_over_1_5: { key: 'home_over_1_5', label: '1. Takım Gol 1.5 Üst', short: '1.T 1.5 Üst', prob: homeOver15 },
-        home_under_1_5: { key: 'home_under_1_5', label: '1. Takım Gol 1.5 Alt', short: '1.T 1.5 Alt', prob: homeUnder15 },
-        home_over_2_5: { key: 'home_over_2_5', label: '1. Takım Gol 2.5 Üst', short: '1.T 2.5 Üst', prob: homeOver25 },
-        home_under_2_5: { key: 'home_under_2_5', label: '1. Takım Gol 2.5 Alt', short: '1.T 2.5 Alt', prob: homeUnder25 },
-        away_over_0_5: { key: 'away_over_0_5', label: '2. Takım Gol 0.5 Üst', short: '2.T 0.5 Üst', prob: awayOver05 },
-        away_under_0_5: { key: 'away_under_0_5', label: '2. Takım Gol 0.5 Alt', short: '2.T 0.5 Alt', prob: awayUnder05 },
-        away_over_1_5: { key: 'away_over_1_5', label: '2. Takım Gol 1.5 Üst', short: '2.T 1.5 Üst', prob: awayOver15 },
-        away_under_1_5: { key: 'away_under_1_5', label: '2. Takım Gol 1.5 Alt', short: '2.T 1.5 Alt', prob: awayUnder15 },
-        away_over_2_5: { key: 'away_over_2_5', label: '2. Takım Gol 2.5 Üst', short: '2.T 2.5 Üst', prob: awayOver25 },
-        away_under_2_5: { key: 'away_under_2_5', label: '2. Takım Gol 2.5 Alt', short: '2.T 2.5 Alt', prob: awayUnder25 },
+        home_win: { label: 'Maç Sonucu: 1', prob: homeWin },
+        draw: { label: 'Maç Sonucu: X', prob: draw },
+        away_win: { label: 'Maç Sonucu: 2', prob: awayWin },
+        over_0_5: { label: '0.5 Üst', prob: totalOver05 },
+        under_0_5: { label: '0.5 Alt', prob: 1 - totalOver05 },
+        over_1_5: { label: '1.5 Üst', prob: totalOver15 },
+        under_1_5: { label: '1.5 Alt', prob: 1 - totalOver15 },
+        over_2_5: { label: '2.5 Üst', prob: totalOver25 },
+        under_2_5: { label: '2.5 Alt', prob: 1 - totalOver25 },
+        over_3_5: { label: '3.5 Üst', prob: totalOver35 },
+        under_3_5: { label: '3.5 Alt', prob: 1 - totalOver35 },
+        btts_yes: { label: 'MS KG Var', prob: bttsYes },
+        btts_no: { label: 'MS KG Yok', prob: 1 - bttsYes },
+        ht_btts_yes: { label: 'İY KG Var', prob: htBttsYes },
+        ht_btts_no: { label: 'İY KG Yok', prob: 1 - htBttsYes },
+        ms1_over25: { label: 'MS 1 ve 2.5 Üst', prob: ms1Over25 },
+        ms1_under25: { label: 'MS 1 ve 2.5 Alt', prob: ms1Under25 },
+        msx_over25: { label: 'MS X ve 2.5 Üst', prob: msxOver25 },
+        msx_under25: { label: 'MS X ve 2.5 Alt', prob: msxUnder25 },
+        ms2_over25: { label: 'MS 2 ve 2.5 Üst', prob: ms2Over25 },
+        ms2_under25: { label: 'MS 2 ve 2.5 Alt', prob: ms2Under25 },
+        ht_home_over_0_5: { label: 'İY Ev Gol 0.5 Üst', prob: htHomeOver05 },
+        ht_home_under_0_5: { label: 'İY Ev Gol 0.5 Alt', prob: 1 - htHomeOver05 },
+        ht_home_over_1_5: { label: 'İY Ev Gol 1.5 Üst', prob: htHomeOver15 },
+        ht_home_under_1_5: { label: 'İY Ev Gol 1.5 Alt', prob: 1 - htHomeOver15 },
       };
 
       return {
-        active: true,
         lambdaH,
         lambdaA,
-        lambdaTotal,
         htLambdaH,
         htLambdaA,
-        htHomeLambda,
-        pHomeAnyGoal: Math.max(0, 1 - pH[0]),
-        pAwayAnyGoal: Math.max(0, 1 - pA[0]),
+        homeAnyGoal: 1 - probsH[0],
+        awayAnyGoal: 1 - probsA[0],
+        bttsYes,
+        htBttsYes,
         markets,
-        htTopScores: htScorelines.slice(0, 6),
-        topScores: scorelines.slice(0, 6),
+        topFtScores: ftScores.slice(0, 6),
+        topHtScores: htScores.slice(0, 6),
       };
     }
 
-    function renderMarketCard(mk, isLeader = false, accent = 'emerald') {
-      const isSelected = state.selectedMarketKey === mk.key;
-      const borderClass = isSelected
-        ? 'border-amber-400/80 bg-amber-950/20 shadow-[0_0_20px_rgba(251,191,36,0.12)]'
-        : isLeader
-          ? accent === 'amber'
-            ? 'border-amber-500/45 bg-amber-950/15'
-            : accent === 'cyan'
-              ? 'border-cyan-500/45 bg-cyan-950/15'
-              : 'border-emerald-500/45 bg-emerald-950/15'
-          : 'border-slate-800/90 hover:border-slate-700';
-
-      const pctColor = isLeader
-        ? accent === 'amber'
-          ? 'text-amber-300'
-          : accent === 'cyan'
-            ? 'text-cyan-300'
-            : 'text-emerald-300'
-        : 'text-white';
-
+    function renderMarketCard(key, item, isActive) {
+      const pct = (item.prob * 100).toFixed(1);
+      const fairOdds = item.prob > 0.01 ? (1 / item.prob).toFixed(2) : '-';
       return `
-        <button type="button" data-market-key="${mk.key}" class="market-card-btn glass-sub rounded-xl p-3 text-left transition border ${borderClass} cursor-pointer space-y-1.5">
-          <div class="flex items-center justify-between gap-1">
-            <span class="text-xs font-bold text-slate-200 truncate">${mk.short}</span>
-            ${isLeader ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">ÖNE ÇIKAN</span>' : ''}
-          </div>
-          <div class="flex items-baseline justify-between gap-1">
-            <span class="font-mono text-base sm:text-lg font-extrabold ${pctColor} tabular-nums">${formatPct(mk.prob)}</span>
-            <span class="font-mono text-[10px] text-slate-400 tabular-nums">Oran: ${formatFairOdds(mk.prob)}</span>
-          </div>
-          <div class="w-full h-1.5 rounded-full bg-slate-900 overflow-hidden">
-            <div class="h-full rounded-full ${accent === 'amber' ? 'bg-amber-400' : accent === 'cyan' ? 'bg-cyan-400' : 'bg-emerald-400'}" style="width: ${Math.min(100, Math.max(0, mk.prob * 100)).toFixed(1)}%"></div>
+        <button type="button" data-market-key="${key}" class="market-select-btn text-left rounded-xl p-3 border transition cursor-pointer ${
+          isActive
+            ? 'bg-emerald-500/15 border-emerald-400 shadow-[0_0_18px_rgba(16,185,129,0.2)]'
+            : 'glass-sub hover:border-slate-500/70'
+        }">
+          <div class="text-[11px] font-semibold text-slate-300 truncate">${item.label}</div>
+          <div class="flex items-baseline justify-between mt-1.5 gap-1">
+            <span class="text-base font-extrabold font-mono text-white tabular-nums">${pct}%</span>
+            <span class="text-[11px] font-mono text-emerald-300 tabular-nums">@${fairOdds}</span>
           </div>
         </button>
       `;
     }
 
     function renderUI() {
-      const m = computeModel();
-      const homeLabel = getHomeName();
-      const awayLabel = getAwayName();
+      const p1 = state.parsedHome;
+      const p2 = state.parsedAway;
+      const h2h = state.parsedH2H;
+      const t1Label = state.homeName || '1. Takım';
+      const t2Label = state.awayName || '2. Takım';
 
-      const t1Count = state.parsedHome.matches.length;
-      const t2Count = state.parsedAway.matches.length;
-      const h2hCount = state.parsedH2H.matches.length;
+      const t1CountEl = document.getElementById('team1-count-pill');
+      const t2CountEl = document.getElementById('team2-count-pill');
+      const h2hCountEl = document.getElementById('h2h-count-pill');
+      const combinedBadgeEl = document.getElementById('combined-detect-badge');
+      const statusBadgeEl = document.getElementById('status-badge');
 
-      const setElText = (id, text) => {
+      if (t1CountEl) t1CountEl.textContent = `${p1.matches.length}/5 Maç`;
+      if (t2CountEl) t2CountEl.textContent = `${p2.matches.length}/5 Maç`;
+      if (h2hCountEl) h2hCountEl.textContent = `${h2h.matches.length} Maç • %25 Etki`;
+      if (combinedBadgeEl) combinedBadgeEl.textContent = `1. Takım: ${p1.matches.length}/5 • 2. Takım: ${p2.matches.length}/5`;
+
+      const model = computeModel();
+
+      if (statusBadgeEl) {
+        if (state.hasAnalyzed) {
+          statusBadgeEl.textContent = 'Analiz Hazır (Aktif)';
+          statusBadgeEl.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35';
+        } else {
+          statusBadgeEl.textContent = 'Veri bekleniyor (-)';
+          statusBadgeEl.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/90 text-slate-300 border border-slate-700';
+        }
+      }
+
+      const p1Preview = document.getElementById('team1-parsed-preview');
+      if (p1Preview) {
+        p1Preview.innerHTML = p1.matches.length > 0
+          ? `<div>${t1Label}: ${p1.summaryText} • Ağırlıklı At/Ye: ${p1.weightedGF.toFixed(2)} / ${p1.weightedGA.toFixed(2)}</div><div>Form: ${p1.formSeq} • Model xG (λ₁): <strong class="text-emerald-300">${model.lambdaH.toFixed(2)}</strong></div>`
+          : `<div>1. Takım (-): Maç - • Ağırlıklı At/Ye: - / - • xG (λ₁): <strong class="text-emerald-300">-</strong></div><div>Form: - • Kayıt: Henüz veri yok</div>`;
+      }
+
+      const p2Preview = document.getElementById('team2-parsed-preview');
+      if (p2Preview) {
+        p2Preview.innerHTML = p2.matches.length > 0
+          ? `<div>${t2Label}: ${p2.summaryText} • Ağırlıklı At/Ye: ${p2.weightedGF.toFixed(2)} / ${p2.weightedGA.toFixed(2)}</div><div>Form: ${p2.formSeq} • Model xG (λ₂): <strong class="text-cyan-300">${model.lambdaA.toFixed(2)}</strong></div>`
+          : `<div>2. Takım (-): Maç - • Ağırlıklı At/Ye: - / - • xG (λ₂): <strong class="text-cyan-300">-</strong></div><div>Form: - • Kayıt: Henüz veri yok</div>`;
+      }
+
+      const h2hPreview = document.getElementById('h2h-parsed-preview');
+      if (h2hPreview) h2hPreview.textContent = h2h.summaryText;
+
+      const setText = (id, text) => {
         const el = document.getElementById(id);
         if (el) el.textContent = text;
       };
 
-      setElText('combined-detect-badge', `1. Takım: ${t1Count}/5 • 2. Takım: ${t2Count}/5`);
-      setElText('team1-count-pill', `${t1Count}/5 Maç`);
-      setElText('team2-count-pill', `${t2Count}/5 Maç`);
-      setElText('h2h-count-pill', `${h2hCount} Maç • %25 Etki`);
-      setElText('h2h-parsed-preview', state.parsedH2H.summaryText);
+      const active = state.hasAnalyzed;
+      setText('match-title-sub', `${t1Label} vs ${t2Label} • Poisson k = 0..8 olasılık dağılımı`);
+      setText('auto-summary-status', active ? 'Poisson Modeli Güncel' : 'Ayrıştırma bekleniyor (-)');
+      setText('summary-xg-pair', active ? `${model.lambdaH.toFixed(2)} / ${model.lambdaA.toFixed(2)}` : '- / -');
+      setText('summary-xg-detail', `${t1Label} xG • ${t2Label} xG`);
 
-      const t1PreviewEl = document.getElementById('team1-parsed-preview');
-      if (t1PreviewEl) {
-        const t1XgText = m.active && m.lambdaH !== null ? m.lambdaH.toFixed(2) : '-';
-        const t1GfGa = t1Count > 0 ? `${state.parsedHome.weightedGF.toFixed(2)} / ${state.parsedHome.weightedGA.toFixed(2)}` : '- / -';
-        t1PreviewEl.innerHTML = `
-          <div>1. Takım (${homeLabel}): Maç ${t1Count > 0 ? `${t1Count}/5` : '-'} • Ağırlıklı At/Ye: ${t1GfGa} • xG (λ₁): <strong class="text-emerald-300">${t1XgText}</strong></div>
-          <div>Form: ${state.parsedHome.formSeq || '-'} • Kayıt: ${state.parsedHome.summaryText}</div>
-        `;
-      }
+      const msCandidates = [
+        { key: 'home_win', label: `MS 1 (${t1Label})`, prob: model.markets.home_win.prob },
+        { key: 'draw', label: 'MS X (Berabere)', prob: model.markets.draw.prob },
+        { key: 'away_win', label: `MS 2 (${t2Label})`, prob: model.markets.away_win.prob },
+      ].sort((a, b) => b.prob - a.prob);
 
-      const t2PreviewEl = document.getElementById('team2-parsed-preview');
-      if (t2PreviewEl) {
-        const t2XgText = m.active && m.lambdaA !== null ? m.lambdaA.toFixed(2) : '-';
-        const t2GfGa = t2Count > 0 ? `${state.parsedAway.weightedGF.toFixed(2)} / ${state.parsedAway.weightedGA.toFixed(2)}` : '- / -';
-        t2PreviewEl.innerHTML = `
-          <div>2. Takım (${awayLabel}): Maç ${t2Count > 0 ? `${t2Count}/5` : '-'} • Ağırlıklı At/Ye: ${t2GfGa} • xG (λ₂): <strong class="text-cyan-300">${t2XgText}</strong></div>
-          <div>Form: ${state.parsedAway.formSeq || '-'} • Kayıt: ${state.parsedAway.summaryText}</div>
-        `;
-      }
+      const topMs = msCandidates[0];
+      setText('summary-ms-pick', active ? `${topMs.label} (${(topMs.prob * 100).toFixed(1)}%)` : '- (0.0%)');
 
-      const statusBadge = document.getElementById('status-badge');
-      if (statusBadge) {
-        if (m.active) {
-          statusBadge.textContent = `Analiz Aktif (${homeLabel} vs ${awayLabel})`;
-          statusBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35';
-        } else {
-          statusBadge.textContent = 'Veri bekleniyor (-)';
-          statusBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/90 text-slate-300 border border-slate-700';
-        }
-      }
+      const ftBttsVar = model.bttsYes * 100;
+      const ftBttsYok = (1 - model.bttsYes) * 100;
+      setText('summary-ft-btts', active ? (ftBttsVar >= ftBttsYok ? `KG Var (${ftBttsVar.toFixed(1)}%)` : `KG Yok (${ftBttsYok.toFixed(1)}%)`) : '- (0.0%)');
+      setText('summary-ft-btts-sub', `Var: ${ftBttsVar.toFixed(1)}% • Yok: ${ftBttsYok.toFixed(1)}%`);
 
-      const pickBestKey = (keys) => {
-        if (!m.active) return null;
-        let best = keys[0];
-        for (const k of keys) {
-          if (m.markets[k].prob > m.markets[best].prob) best = k;
-        }
-        return best;
-      };
+      const htBttsVar = model.htBttsYes * 100;
+      const htBttsYok = (1 - model.htBttsYes) * 100;
+      setText('summary-ht-btts', active ? (htBttsVar >= htBttsYok ? `İY KG Var (${htBttsVar.toFixed(1)}%)` : `İY KG Yok (${htBttsYok.toFixed(1)}%)`) : '- (0.0%)');
+      setText('summary-ht-btts-sub', `Var: ${htBttsVar.toFixed(1)}% • Yok: ${htBttsYok.toFixed(1)}%`);
 
-      const best1x2Key = pickBestKey(['home_win', 'draw', 'away_win']);
-      const bestOuKey = pickBestKey(['over_0_5', 'under_0_5', 'over_1_5', 'under_1_5', 'over_2_5', 'under_2_5', 'over_3_5', 'under_3_5']);
-      const bestBttsKey = pickBestKey(['btts_yes', 'btts_no']);
-      const bestHtBttsKey = pickBestKey(['ht_btts_yes', 'ht_btts_no']);
-      const bestComboKey = pickBestKey(['ms1_over25', 'ms1_under25', 'msx_over25', 'msx_under25', 'ms2_over25', 'ms2_under25']);
-      const bestHtHomeKey = pickBestKey(['ht_home_over_0_5', 'ht_home_under_0_5', 'ht_home_over_1_5', 'ht_home_under_1_5']);
+      setText('xg-home-val', active ? model.lambdaH.toFixed(2) : '-');
+      setText('xg-away-val', active ? model.lambdaA.toFixed(2) : '-');
+      setText('xg-total-val', active ? (model.lambdaH + model.lambdaA).toFixed(2) : '-');
+      setText('xg-diff-val', active ? `Fark: ${(model.lambdaH - model.lambdaA).toFixed(2)}` : 'Fark: -');
+      setText('home-any-goal-pct', `Gol: ${(model.homeAnyGoal * 100).toFixed(1)}%`);
+      setText('away-any-goal-pct', `Gol: ${(model.awayAnyGoal * 100).toFixed(1)}%`);
 
-      const allMarketList = Object.values(m.markets);
-      const overallLeader = m.active
-        ? allMarketList.reduce((acc, item) => (item.prob > acc.prob ? item : acc), allMarketList[0])
-        : null;
+      const allMarketEntries = Object.entries(model.markets).sort((a, b) => b[1].prob - a[1].prob);
+      const bestEntry = allMarketEntries[0];
+      setText('leading-market-badge', active && bestEntry ? `Öne Çıkan: ${bestEntry[1].label} (${(bestEntry[1].prob * 100).toFixed(1)}%)` : 'Öne Çıkan: - (0.0%)');
 
-      setElText('auto-summary-status', m.active ? `${homeLabel} vs ${awayLabel} • Poisson Aktif` : 'Ayrıştırma bekleniyor (-)');
-      setElText('summary-xg-pair', m.active ? `${m.lambdaH.toFixed(2)} / ${m.lambdaA.toFixed(2)}` : '- / -');
-      setElText('summary-xg-detail', `${homeLabel} xG • ${awayLabel} xG`);
-      setElText('summary-ms-pick', m.active && best1x2Key ? `${m.markets[best1x2Key].short} (${formatPct(m.markets[best1x2Key].prob)})` : '- (0.0%)');
-      setElText('summary-ft-btts', m.active && bestBttsKey ? `${m.markets[bestBttsKey].short} (${formatPct(m.markets[bestBttsKey].prob)})` : '- (0.0%)');
-      setElText('summary-ft-btts-sub', `Var: ${formatPct(m.markets.btts_yes.prob)} • Yok: ${formatPct(m.markets.btts_no.prob)}`);
-      setElText('summary-ht-btts', m.active && bestHtBttsKey ? `${m.markets[bestHtBttsKey].short} (${formatPct(m.markets[bestHtBttsKey].prob)})` : '- (0.0%)');
-      setElText('summary-ht-btts-sub', `Var: ${formatPct(m.markets.ht_btts_yes.prob)} • Yok: ${formatPct(m.markets.ht_btts_no.prob)}`);
-
-      setElText('match-title-sub', `${homeLabel} vs ${awayLabel} • Poisson k = 0..8 olasılık dağılımı`);
-      setElText('leading-market-badge', overallLeader ? `Öne Çıkan: ${overallLeader.short} (${formatPct(overallLeader.prob)})` : 'Öne Çıkan: - (0.0%)');
-
-      setElText('xg-home-val', m.active ? m.lambdaH.toFixed(2) : '-');
-      setElText('home-any-goal-pct', `Gol: ${formatPct(m.pHomeAnyGoal)}`);
-      setElText('xg-home-sub', `${homeLabel} maç gol beklentisi`);
-
-      setElText('xg-away-val', m.active ? m.lambdaA.toFixed(2) : '-');
-      setElText('away-any-goal-pct', `Gol: ${formatPct(m.pAwayAnyGoal)}`);
-      setElText('xg-away-sub', `${awayLabel} maç gol beklentisi`);
-
-      setElText('xg-total-val', m.active ? m.lambdaTotal.toFixed(2) : '-');
-      setElText('xg-diff-val', m.active ? `Fark: ${(m.lambdaH - m.lambdaA >= 0 ? '+' : '')}${(m.lambdaH - m.lambdaA).toFixed(2)}` : 'Fark: -');
-
-      const fillGrid = (elId, keys, leaderKey, accent = 'emerald') => {
-        const el = document.getElementById(elId);
+      const fillGrid = (id, keys) => {
+        const el = document.getElementById(id);
         if (!el) return;
-        el.innerHTML = keys.map((k) => renderMarketCard(m.markets[k], m.active && k === leaderKey, accent)).join('');
+        el.innerHTML = keys
+          .map((k) => renderMarketCard(k, model.markets[k], state.selectedMarketKey === k))
+          .join('');
       };
 
-      fillGrid('market-1x2-grid', ['home_win', 'draw', 'away_win'], best1x2Key, 'emerald');
-      fillGrid('market-ou-grid', ['over_0_5', 'under_0_5', 'over_1_5', 'under_1_5', 'over_2_5', 'under_2_5', 'over_3_5', 'under_3_5'], bestOuKey, 'cyan');
-      fillGrid('market-btts-grid', ['btts_yes', 'btts_no'], bestBttsKey, 'emerald');
-      fillGrid('market-ht-btts-grid', ['ht_btts_yes', 'ht_btts_no'], bestHtBttsKey, 'amber');
-      fillGrid('market-combo-grid', ['ms1_over25', 'ms1_under25', 'msx_over25', 'msx_under25', 'ms2_over25', 'ms2_under25'], bestComboKey, 'cyan');
-      fillGrid('market-ht-home-grid', ['ht_home_over_0_5', 'ht_home_under_0_5', 'ht_home_over_1_5', 'ht_home_under_1_5'], bestHtHomeKey, 'amber');
+      fillGrid('market-1x2-grid', ['home_win', 'draw', 'away_win']);
+      fillGrid('market-ou-grid', ['over_0_5', 'under_0_5', 'over_1_5', 'under_1_5', 'over_2_5', 'under_2_5', 'over_3_5', 'under_3_5']);
+      fillGrid('market-btts-grid', ['btts_yes', 'btts_no']);
+      fillGrid('market-ht-btts-grid', ['ht_btts_yes', 'ht_btts_no']);
+      fillGrid('market-combo-grid', ['ms1_over25', 'ms1_under25', 'msx_over25', 'msx_under25', 'ms2_over25', 'ms2_under25']);
+      fillGrid('market-ht-home-grid', ['ht_home_over_0_5', 'ht_home_under_0_5', 'ht_home_over_1_5', 'ht_home_under_1_5']);
 
-      setElText('best-ht-home-badge', m.active && bestHtHomeKey ? `En Güçlü: ${m.markets[bestHtHomeKey].short}` : 'En Güçlü: -');
-
-      document.querySelectorAll('.market-card-btn').forEach((btn) => {
+      document.querySelectorAll('.market-select-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const mkKey = btn.getAttribute('data-market-key');
-          if (!mkKey) return;
-          state.selectedMarketKey = mkKey;
-          const dropdown = document.getElementById('market-select-dropdown');
-          if (dropdown) dropdown.value = mkKey;
-          renderUI();
+          const mk = btn.getAttribute('data-market-key');
+          if (mk) {
+            state.selectedMarketKey = mk;
+            const dd = document.getElementById('market-select-dropdown');
+            if (dd) dd.value = mk;
+            renderUI();
+          }
         });
       });
 
-      // İY Skor ve MS Skor Dağılımları (2 Ayrı Bölüm)
-      const htLambdaPill = document.getElementById('ht-score-lambda-pill');
-      const msLambdaPill = document.getElementById('ms-score-lambda-pill');
-      if (htLambdaPill) {
-        htLambdaPill.textContent = m.active && m.htLambdaH !== null && m.htLambdaA !== null
-          ? `İY λ: ${m.htLambdaH.toFixed(2)} / ${m.htLambdaA.toFixed(2)}`
-          : 'İY λ: - / -';
-      }
-      if (msLambdaPill) {
-        msLambdaPill.textContent = m.active && m.lambdaH !== null && m.lambdaA !== null
-          ? `MS λ: ${m.lambdaH.toFixed(2)} / ${m.lambdaA.toFixed(2)}`
-          : 'MS λ: - / -';
-      }
+      setText('ht-score-lambda-pill', `İY λ: ${model.htLambdaH.toFixed(2)} / ${model.htLambdaA.toFixed(2)}`);
+      setText('ms-score-lambda-pill', `MS λ: ${model.lambdaH.toFixed(2)} / ${model.lambdaA.toFixed(2)}`);
 
       const htScoresEl = document.getElementById('ht-top-scores-grid');
       if (htScoresEl) {
-        if (!m.active || m.htTopScores.length === 0) {
-          htScoresEl.innerHTML = Array.from({ length: 6 }, () => `
-            <div class="rounded-xl p-2.5 text-center bg-slate-900/80 border border-slate-800">
-              <div class="font-mono text-sm font-extrabold text-slate-400">-</div>
-              <div class="font-mono text-[11px] font-bold text-slate-400 mt-0.5">0.0%</div>
-              <div class="font-mono text-[10px] text-slate-500 mt-0.5">Oran: -</div>
-            </div>
-          `).join('');
-        } else {
-          htScoresEl.innerHTML = m.htTopScores
-            .map((sc, idx) => `
-              <div class="rounded-xl p-2.5 text-center bg-slate-900/85 border ${idx === 0 ? 'border-amber-400/60 bg-amber-950/20' : 'border-slate-800'}">
-                <div class="font-mono text-sm font-extrabold text-white tabular-nums">${sc.score}</div>
-                <div class="font-mono text-[11px] font-bold text-amber-300 mt-0.5 tabular-nums">${formatPct(sc.prob)}</div>
-                <div class="font-mono text-[10px] text-slate-400 mt-0.5 tabular-nums">Oran: ${formatFairOdds(sc.prob)}</div>
-              </div>
-            `)
-            .join('');
-        }
-      }
-
-      const scoresEl = document.getElementById('top-scores-grid');
-      if (!m.active || m.topScores.length === 0) {
-        scoresEl.innerHTML = Array.from({ length: 6 }, () => `
-          <div class="rounded-xl p-2.5 text-center bg-slate-900/80 border border-slate-800">
-            <div class="font-mono text-sm font-extrabold text-slate-400">-</div>
-            <div class="font-mono text-[11px] font-bold text-slate-400 mt-0.5">0.0%</div>
-            <div class="font-mono text-[10px] text-slate-500 mt-0.5">Oran: -</div>
-          </div>
-        `).join('');
-      } else {
-        scoresEl.innerHTML = m.topScores
-          .map((sc, idx) => `
-            <div class="rounded-xl p-2.5 text-center bg-slate-900/85 border ${idx === 0 ? 'border-emerald-400/60 bg-emerald-950/20' : 'border-slate-800'}">
-              <div class="font-mono text-sm font-extrabold text-white tabular-nums">${sc.score}</div>
-              <div class="font-mono text-[11px] font-bold text-emerald-300 mt-0.5 tabular-nums">${formatPct(sc.prob)}</div>
-              <div class="font-mono text-[10px] text-slate-400 mt-0.5 tabular-nums">Oran: ${formatFairOdds(sc.prob)}</div>
+        htScoresEl.innerHTML = model.topHtScores
+          .map((s) => `
+            <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-2.5 text-center">
+              <div class="font-mono text-sm font-extrabold text-amber-300 tabular-nums">${s.label}</div>
+              <div class="font-mono text-xs text-white mt-0.5 tabular-nums">${(s.prob * 100).toFixed(1)}%</div>
             </div>
           `)
           .join('');
       }
 
-      // Sanal Kasa & Tahmin Önizlemesi
-      const activeMarket = m.markets[state.selectedMarketKey] || m.markets.over_2_5;
-      const stakeInputVal = Math.max(0, Number(document.getElementById('stake-input').value) || 0);
-      const oddsStr = formatFairOdds(activeMarket.prob);
-      const estPayoutText = oddsStr !== '-' && stakeInputVal > 0
-        ? formatTL(stakeInputVal * Number(oddsStr))
-        : '-';
+      const ftScoresEl = document.getElementById('top-scores-grid');
+      if (ftScoresEl) {
+        ftScoresEl.innerHTML = model.topFtScores
+          .map((s) => `
+            <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-2.5 text-center">
+              <div class="font-mono text-sm font-extrabold text-emerald-300 tabular-nums">${s.label}</div>
+              <div class="font-mono text-xs text-white mt-0.5 tabular-nums">${(s.prob * 100).toFixed(1)}%</div>
+            </div>
+          `)
+          .join('');
+      }
 
-      document.getElementById('stake-preview').textContent =
-        `Seçili: ${activeMarket.short} • Olasılık: ${formatPct(activeMarket.prob)} • Adil Oran: ${oddsStr} • Tahmini Getiri: ${estPayoutText}`;
+      const selectedItem = model.markets[state.selectedMarketKey] || model.markets.over_2_5;
+      const stakeEl = document.getElementById('stake-input');
+      const stakeVal = Math.max(1, Number(stakeEl && stakeEl.value) || 100);
+      const probPct = (selectedItem.prob * 100).toFixed(1);
+      const fairOddsNum = selectedItem.prob > 0.01 ? 1 / selectedItem.prob : 1;
+      const estReturn = stakeVal * fairOddsNum;
+      setText(
+        'stake-preview',
+        `Seçili: ${selectedItem.label} • Olasılık: ${probPct}% • Adil Oran: @${fairOddsNum.toFixed(2)} • Tahmini Sanal Getiri: ${formatMoneyTL(estReturn)}`
+      );
 
-      const pnl = state.balance - INITIAL_BALANCE;
-      const pnlEl = document.getElementById('bankroll-pnl');
-      document.getElementById('bankroll-balance').textContent = formatTL(state.balance);
-      pnlEl.textContent = `${pnl >= 0 ? '+' : ''}${formatTL(pnl)}`;
-      pnlEl.className = `text-lg sm:text-xl font-extrabold font-mono mt-1 tabular-nums ${
-        pnl > 0 ? 'text-emerald-400' : pnl < 0 ? 'text-rose-400' : 'text-slate-200'
-      }`;
+      renderBankrollSection();
+    }
 
+    function renderBankrollSection() {
       const settled = state.tickets.filter((t) => t.status === 'won' || t.status === 'lost');
-      const wins = settled.filter((t) => t.status === 'won').length;
-      const winRate = settled.length > 0 ? (wins / settled.length) * 100 : 0;
+      const wonCount = settled.filter((t) => t.status === 'won').length;
+      const winrate = settled.length > 0 ? ((wonCount / settled.length) * 100).toFixed(1) : '0.0';
+      const pnl = state.balance - INITIAL_BALANCE;
 
-      document.getElementById('bankroll-count').textContent = String(state.tickets.length);
-      document.getElementById('bankroll-winrate').textContent = `${winRate.toFixed(1)}%`;
+      const balEl = document.getElementById('bankroll-balance');
+      const pnlEl = document.getElementById('bankroll-pnl');
+      const cntEl = document.getElementById('bankroll-count');
+      const wrEl = document.getElementById('bankroll-winrate');
+
+      if (balEl) balEl.textContent = formatMoneyTL(state.balance);
+      if (pnlEl) {
+        pnlEl.textContent = formatSignedTL(pnl);
+        pnlEl.className = `text-lg sm:text-xl font-extrabold font-mono mt-1 tabular-nums ${
+          pnl > 0 ? 'text-emerald-400' : pnl < 0 ? 'text-rose-400' : 'text-slate-200'
+        }`;
+      }
+      if (cntEl) cntEl.textContent = String(state.tickets.length);
+      if (wrEl) wrEl.textContent = `${winrate}%`;
 
       const listEl = document.getElementById('sim-history-list');
-      if (state.tickets.length === 0) {
-        listEl.innerHTML = `
-          <div class="text-xs text-slate-400 text-center py-6 glass-sub rounded-xl">
-            Henüz kayıtlı sanal tahmin bulunmuyor (-).
-          </div>
-        `;
-      } else {
-        listEl.innerHTML = state.tickets
-          .map((t) => {
-            const badge =
-              t.status === 'won'
-                ? '<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/20 text-emerald-300">Kazandı</span>'
-                : t.status === 'lost'
-                ? '<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-500/20 text-rose-300">Kaybetti</span>'
-                : '<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-500/20 text-amber-300">Bekliyor</span>';
+      if (!listEl) return;
 
-            const settleButtons =
-              t.status === 'open'
-                ? `
-                <button type="button" data-settle-id="${t.id}" data-outcome="won" class="settle-ticket-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 cursor-pointer">Kazandı</button>
-                <button type="button" data-settle-id="${t.id}" data-outcome="lost" class="settle-ticket-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 cursor-pointer">Kaybetti</button>
-              `
-                : '';
+      if (!Array.isArray(state.tickets) || state.tickets.length === 0) {
+        listEl.innerHTML = '<div class="text-xs text-slate-400 text-center py-6 glass-sub rounded-xl">Henüz kayıtlı sanal tahmin bulunmuyor (-).</div>';
+        return;
+      }
 
-            return `
-              <div class="glass-sub rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div class="space-y-0.5">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-xs font-bold text-white">${t.matchup}</span>
-                    ${badge}
-                  </div>
-                  <div class="text-[11px] font-mono text-slate-400 tabular-nums">
-                    ${t.marketLabel} • Tutar: ${formatTL(t.stake)} • Oran: ${Number(t.odds).toFixed(2)} • Potansiyel: ${formatTL(t.payout)}
-                  </div>
+      listEl.innerHTML = state.tickets
+        .map((t) => {
+          const badge =
+            t.status === 'won'
+              ? '<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/35">KAZANDI</span>'
+              : t.status === 'lost'
+                ? '<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/35">KAYBETTİ</span>'
+                : '<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/35">BEKLEMEDE</span>';
+
+          const actions =
+            t.status === 'pending'
+              ? `
+                <div class="flex items-center gap-1.5">
+                  <button type="button" data-ticket-id="${t.id}" data-outcome="won" class="settle-ticket-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 cursor-pointer">Kazandı</button>
+                  <button type="button" data-ticket-id="${t.id}" data-outcome="lost" class="settle-ticket-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 cursor-pointer">Kaybetti</button>
                 </div>
-                <div class="flex items-center gap-2 self-end sm:self-center">
-                  ${settleButtons}
-                  <button type="button" data-delete-id="${t.id}" class="delete-ticket-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">Sil</button>
+              `
+              : '';
+
+          return `
+            <div class="glass-sub rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div class="space-y-0.5">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-xs font-bold text-white">${t.matchLabel}</span>
+                  ${badge}
+                </div>
+                <div class="text-[11px] font-mono text-slate-400 tabular-nums">
+                  ${t.marketLabel} • Tutar: ${formatMoneyTL(t.stake)} • Adil Oran: @${t.odds.toFixed(2)} • Olasılık: ${t.probPct}%
                 </div>
               </div>
-            `;
-          })
-          .join('');
+              ${actions}
+            </div>
+          `;
+        })
+        .join('');
 
-        document.querySelectorAll('.settle-ticket-btn').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            settleTicket(btn.getAttribute('data-settle-id'), btn.getAttribute('data-outcome'));
-          });
+      document.querySelectorAll('.settle-ticket-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const tid = btn.getAttribute('data-ticket-id');
+          const outcome = btn.getAttribute('data-outcome');
+          settleTicket(tid, outcome);
         });
+      });
+    }
 
-        document.querySelectorAll('.delete-ticket-btn').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            deleteTicket(btn.getAttribute('data-delete-id'));
-          });
-        });
+    function placeSimTicket() {
+      const stakeEl = document.getElementById('stake-input');
+      const stake = Number(stakeEl && stakeEl.value);
+      if (!Number.isFinite(stake) || stake <= 0) {
+        showToast('Lütfen geçerli bir sanal tutar girin.', 'warning');
+        return;
       }
+      if (stake > state.balance) {
+        showToast('Sanal kasadaki bakiyeden yüksek tutar eklenemez.', 'warning');
+        return;
+      }
+
+      const model = computeModel();
+      const item = model.markets[state.selectedMarketKey] || model.markets.over_2_5;
+      const odds = item.prob > 0.01 ? Number((1 / item.prob).toFixed(2)) : 1.5;
+      const t1 = state.homeName || '1. Takım';
+      const t2 = state.awayName || '2. Takım';
+
+      state.balance = Number((state.balance - stake).toFixed(2));
+      state.tickets.unshift({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        matchLabel: `${t1} vs ${t2}`,
+        marketLabel: item.label,
+        stake,
+        odds,
+        probPct: (item.prob * 100).toFixed(1),
+        status: 'pending',
+      });
+
+      saveStorage();
+      renderUI();
+      showToast('Sanal tahmin kasaya eklendi.', 'success');
+    }
+
+    function settleTicket(ticketId, outcome) {
+      const ticket = state.tickets.find((t) => t.id === ticketId);
+      if (!ticket || ticket.status !== 'pending') return;
+
+      if (outcome === 'won') {
+        ticket.status = 'won';
+        state.balance = Number((state.balance + ticket.stake * ticket.odds).toFixed(2));
+        showToast('Sanal tahmin KAZANDI olarak sonuçlandırıldı.', 'success');
+      } else if (outcome === 'lost') {
+        ticket.status = 'lost';
+        showToast('Sanal tahmin KAYBETTİ olarak sonuçlandırıldı.', 'info');
+      }
+
+      saveStorage();
+      renderUI();
     }
 
     function saveStorage() {
       try {
-        localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify({
-            balance: state.balance,
-            tickets: state.tickets,
-          })
-        );
+        const payload = {
+          homeName: state.homeName,
+          awayName: state.awayName,
+          homeLast5Text: state.homeLast5Text,
+          awayLast5Text: state.awayLast5Text,
+          h2hText: state.h2hText,
+          selectedMarketKey: state.selectedMarketKey,
+          hasAnalyzed: state.hasAnalyzed,
+          balance: state.balance,
+          tickets: state.tickets,
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       } catch (_) {
-        // Depolama kota hatası uygulamayı durdurmaz
+        // Depolama erişimi kısıtlıysa sessizce devam et
       }
     }
 
@@ -1841,181 +1614,33 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return;
         const parsed = JSON.parse(raw);
-        if (typeof parsed.balance === 'number' && !Number.isNaN(parsed.balance)) {
-          state.balance = parsed.balance;
-        }
-        if (Array.isArray(parsed.tickets)) {
-          state.tickets = parsed.tickets;
-        }
+        if (!parsed || typeof parsed !== 'object') return;
+
+        state.homeName = typeof parsed.homeName === 'string' ? parsed.homeName : '';
+        state.awayName = typeof parsed.awayName === 'string' ? parsed.awayName : '';
+        state.homeLast5Text = typeof parsed.homeLast5Text === 'string' ? parsed.homeLast5Text : '';
+        state.awayLast5Text = typeof parsed.awayLast5Text === 'string' ? parsed.awayLast5Text : '';
+        state.h2hText = typeof parsed.h2hText === 'string' ? parsed.h2hText : '';
+        state.selectedMarketKey = typeof parsed.selectedMarketKey === 'string' ? parsed.selectedMarketKey : 'over_2_5';
+        state.hasAnalyzed = Boolean(parsed.hasAnalyzed);
+        state.balance = Number.isFinite(Number(parsed.balance)) ? Number(parsed.balance) : INITIAL_BALANCE;
+        state.tickets = Array.isArray(parsed.tickets) ? parsed.tickets : [];
+
+        const setVal = (id, val) => {
+          const el = document.getElementById(id);
+          if (el) el.value = val;
+        };
+        setVal('home-name', state.homeName);
+        setVal('away-name', state.awayName);
+        setVal('home-last5-text', state.homeLast5Text);
+        setVal('away-last5-text', state.awayLast5Text);
+        setVal('h2h-text', state.h2hText);
+        setVal('market-select-dropdown', state.selectedMarketKey);
+
+        parseAllTextInputs();
       } catch (_) {
-        state.balance = INITIAL_BALANCE;
-        state.tickets = [];
+        // Bozuk veri varsa varsayılan durumla devam et
       }
-    }
-
-    function placeSimTicket() {
-      const stake = Number(document.getElementById('stake-input').value);
-      if (!stake || Number.isNaN(stake) || stake <= 0) {
-        showToast('Lütfen 0\'dan büyük bir sanal tutar girin.', 'warning');
-        return;
-      }
-      if (stake > state.balance) {
-        showToast('Sanal kasa bakiyesi bu tutar için yetersiz.', 'warning');
-        return;
-      }
-
-      const m = computeModel();
-      const mk = m.markets[state.selectedMarketKey] || m.markets.over_2_5;
-      const oddsStr = formatFairOdds(mk.prob);
-      const odds = oddsStr !== '-' ? Number(oddsStr) : 1.90;
-      const payout = Number((stake * odds).toFixed(2));
-
-      state.balance = Number((state.balance - stake).toFixed(2));
-      state.tickets.unshift({
-        id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        matchup: `${getHomeName()} vs ${getAwayName()}`,
-        marketLabel: mk.label,
-        stake: Number(stake.toFixed(2)),
-        odds,
-        payout,
-        status: 'open',
-      });
-
-      saveStorage();
-      renderUI();
-      showToast('Sanal tahmin kasaya kaydedildi.', 'success');
-    }
-
-    function settleTicket(id, outcome) {
-      const idx = state.tickets.findIndex((t) => t.id === id);
-      if (idx === -1) return;
-      const ticket = state.tickets[idx];
-      if (ticket.status !== 'open') return;
-
-      ticket.status = outcome;
-      if (outcome === 'won') {
-        state.balance = Number((state.balance + ticket.payout).toFixed(2));
-      }
-      saveStorage();
-      renderUI();
-      showToast(outcome === 'won' ? 'Tahmin Kazandı olarak işlendi.' : 'Tahmin Kaybetti olarak işlendi.', 'info');
-    }
-
-    function deleteTicket(id) {
-      const idx = state.tickets.findIndex((t) => t.id === id);
-      if (idx === -1) return;
-      const ticket = state.tickets[idx];
-      if (ticket.status === 'open') {
-        state.balance = Number((state.balance + ticket.stake).toFixed(2));
-      }
-      state.tickets.splice(idx, 1);
-      saveStorage();
-      renderUI();
-      showToast('Sanal tahmin silindi.', 'info');
-    }
-
-    function syncInputsToState() {
-      const getVal = (id, fallback = '') => {
-        const el = document.getElementById(id);
-        return el ? el.value : fallback;
-      };
-
-      state.homeName = getVal('home-name', state.homeName);
-      state.awayName = getVal('away-name', state.awayName);
-      state.homeLast5Text = getVal('home-last5-text', state.homeLast5Text);
-      state.awayLast5Text = getVal('away-last5-text', state.awayLast5Text);
-      state.h2hText = getVal('h2h-text', state.h2hText);
-
-      const parseNum = (id, fallback) => {
-        const el = document.getElementById(id);
-        if (!el) return fallback;
-        const raw = el.value.trim();
-        if (raw === '') return null;
-        const parsed = parseFloat(raw.replace(',', '.'));
-        return Number.isNaN(parsed) ? null : parsed;
-      };
-
-      state.homeManualXG = parseNum('home-manual-xg', state.homeManualXG);
-      state.homeManualXGA = parseNum('home-manual-xga', state.homeManualXGA);
-      state.awayManualXG = parseNum('away-manual-xg', state.awayManualXG);
-      state.awayManualXGA = parseNum('away-manual-xga', state.awayManualXGA);
-    }
-
-    function parseAllTextInputs() {
-      syncInputsToState();
-      state.parsedHome = parseLast5Matches(state.homeLast5Text, state.recencyWeight, state.homeName);
-      if (!state.homeName.trim() && state.parsedHome.detectedTeamName) {
-        state.homeName = state.parsedHome.detectedTeamName;
-        const homeNameEl = document.getElementById('home-name');
-        if (homeNameEl) homeNameEl.value = state.homeName;
-      }
-
-      state.parsedAway = parseLast5Matches(state.awayLast5Text, state.recencyWeight, state.awayName);
-      if (!state.awayName.trim() && state.parsedAway.detectedTeamName) {
-        state.awayName = state.parsedAway.detectedTeamName;
-        const awayNameEl = document.getElementById('away-name');
-        if (awayNameEl) awayNameEl.value = state.awayName;
-      }
-
-      state.parsedH2H = parseH2HMatches(state.h2hText, state.homeName, state.awayName);
-    }
-
-    function handleParseAndAnalyze() {
-      parseAllTextInputs();
-      state.hasAnalyzed = true;
-
-      renderUI();
-      showToast('1. ve 2. takımın son 5 maç + H2H verileri ayrıştırıldı ve olasılıklar güncellendi.', 'success');
-    }
-
-    function handleResetAll() {
-      state.homeName = '';
-      state.awayName = '';
-      state.combinedLast5Text = '';
-      state.homeLast5Text = '';
-      state.awayLast5Text = '';
-      state.h2hText = '';
-      state.homeManualXG = null;
-      state.homeManualXGA = null;
-      state.awayManualXG = null;
-      state.awayManualXGA = null;
-      state.parsedHome = {
-        matches: [],
-        weightedGF: 0,
-        weightedGA: 0,
-        weightedXG: null,
-        weightedXGA: null,
-        formSeq: '',
-        detectedTeamName: '',
-        summaryText: 'Henüz veri yok',
-      };
-      state.parsedAway = {
-        matches: [],
-        weightedGF: 0,
-        weightedGA: 0,
-        weightedXG: null,
-        weightedXGA: null,
-        formSeq: '',
-        detectedTeamName: '',
-        summaryText: 'Henüz veri yok',
-      };
-      state.parsedH2H = {
-        matches: [],
-        avgTeam1Goals: 0,
-        avgTeam2Goals: 0,
-        summaryText: 'H2H Durumu: Veri girilmedi (yalnızca son 5 maç formu kullanılır)',
-      };
-      state.hasAnalyzed = false;
-
-      ['home-name', 'away-name', 'home-last5-text', 'away-last5-text', 'h2h-text', 'home-manual-xg', 'home-manual-xga', 'away-manual-xg', 'away-manual-xga'].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) {
-          el.value = '';
-        }
-      });
-
-      renderUI();
-      showToast('1. ve 2. takım alanları temizlendi.', 'info');
     }
 
     function bindEvents() {
@@ -2031,6 +1656,17 @@
       });
 
       onEvent('reset-all-btn', 'click', handleResetAll);
+
+      onEvent('refresh-bot-btn', 'click', () => {
+        fetchBotFixtures(true);
+      });
+
+      onEvent('load-sample-bot-btn', 'click', () => {
+        botFixtures = SAMPLE_BOT_PAYLOAD.matches;
+        botUpdatedAt = SAMPLE_BOT_PAYLOAD.updatedAt;
+        renderBotFixturesBar();
+        if (botFixtures[0]) applyBotFixture(botFixtures[0]);
+      });
 
       ['home-name', 'away-name', 'home-manual-xg', 'home-manual-xga', 'away-manual-xg', 'away-manual-xga'].forEach((id) => {
         onEvent(id, 'input', () => {
@@ -2080,6 +1716,8 @@
       loadStorage();
       bindEvents();
       renderUI();
+      renderBotFixturesBar();
+      fetchBotFixtures(false);
     });
   </script>
 </body>

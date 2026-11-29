@@ -1,7 +1,7 @@
 name: Gunluk Bot
 on:
   schedule:
-    - cron: "0 6,15 * * *"
+    - cron: "0 6,15 * * *
   workflow_dispatch:
 permissions:
   contents: write

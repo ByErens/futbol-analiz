@@ -31,6 +31,4 @@ jobs:
           fi
 
 
-*(İpucu: Çeviri eklentisi dosya adlarını karıştırmasın diye GitHub sayfasında sağ tık yapıp **"Türkçe diline çevir"** seçeneğini kapatırsan her şey kendi orijinal adıyla görünür.)*
-
 Kaydettikten sonra üst menüden **`Eylemler`** sekmesine tıkla; hatanın düzeldiğini göreceksin.

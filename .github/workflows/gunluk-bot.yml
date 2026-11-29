@@ -12,27 +12,25 @@ jobs:
   bot-calistir:
     runs-on: ubuntu-latest
     steps:
-      - name: Depoyu Cek
-        uses: actions/checkout@v4
-
-      - name: Node.js Kur
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: "20"
-
-      - name: Gunluk Mac Verilerini Uret
-        env:
+      - env:
           FOOTBALL_DATA_API_KEY: ${{ secrets.FOOTBALL_DATA_API_KEY }}
         run: node scripts/bot-cek.js
-
-      - name: Yeni Veriyi GitHuba Kaydet
-        run: |
+      - run: |
           git config user.name "Analiz Botu"
           git config user.email "bot@users.noreply.github.com"
-          git add -f data/gunluk-maclar.json
+          git add data/gunluk-maclar.json
           if git diff --staged --quiet; then
             echo "Degisiklik yok"
           else
             git commit -m "Otomatik gunluk mac verisi guncellendi"
-            git push origin HEAD
+            git push
           fi
+```eof
+
+*(İpucu: Çeviri eklentisi dosya adlarını karıştırmasın diye GitHub sayfasında sağ tık yapıp **"Türkçe diline çevir"** seçeneğini kapatırsan her şey kendi orijinal adıyla görünür.)*
+
+Kaydettikten sonra üst menüden **`Eylemler`** sekmesine tıkla; hatanın düzeldiğini göreceksin.

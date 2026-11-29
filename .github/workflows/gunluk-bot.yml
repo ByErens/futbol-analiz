@@ -1,0 +1,23 @@
+name: Gunluk Futbol Analiz Botu
+   on:
+     schedule:
+       - cron: "0 6,15 * * *"
+     workflow_dispatch:
+   permissions:
+     contents: write
+   jobs:
+     bot-calistir:
+       runs-on: ubuntu-latest
+       steps:
+         - uses: actions/checkout@v4
+         - uses: actions/setup-node@v4
+           with:
+             node-version: "20"
+         - env:
+             FOOTBALL_DATA_API_KEY: ${{ secrets.FOOTBALL_DATA_API_KEY }}
+           run: node scripts/bot-cek.js
+         - run: |
+             git config user.name "Analiz Botu"
+             git config user.email "bot@users.noreply.github.com"
+             git add data/gunluk-maclar.json
+             if git diff --staged --quiet; then echo "Degisiklik yok"; else git commit -m "Otomatik gunluk mac verisi guncellendi" && git push; fi
